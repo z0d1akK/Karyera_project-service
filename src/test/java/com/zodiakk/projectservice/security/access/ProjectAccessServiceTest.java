@@ -378,6 +378,18 @@ class ProjectAccessServiceTest {
         }
 
         @Test
+        @DisplayName("is true for a MANAGER assigned to the project")
+        void shouldBeTrueForAssignedManager() {
+            authenticate(MANAGER_ROLE);
+            stubCurrentEmployee(EMPLOYEE_ID);
+            stubProject(OTHER_EMPLOYEE_ID, null);
+            when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
+                    .thenReturn(true);
+
+            assertThat(projectAccessService.canEditProject(PROJECT_ID)).isTrue();
+        }
+
+        @Test
         @DisplayName("is true for the project manager")
         void shouldBeTrueForProjectManager() {
             authenticate(EMPLOYEE_ROLE);
@@ -467,6 +479,18 @@ class ProjectAccessServiceTest {
             authenticate(MANAGER_ROLE);
             stubCurrentEmployee(EMPLOYEE_ID);
             stubProject(EMPLOYEE_ID, null);
+
+            assertThat(projectAccessService.canManageProjectMembers(PROJECT_ID)).isTrue();
+        }
+
+        @Test
+        @DisplayName("is true for a MANAGER assigned to the project")
+        void shouldBeTrueForAssignedManager() {
+            authenticate(MANAGER_ROLE);
+            stubCurrentEmployee(EMPLOYEE_ID);
+            stubProject(OTHER_EMPLOYEE_ID, null);
+            when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
+                    .thenReturn(true);
 
             assertThat(projectAccessService.canManageProjectMembers(PROJECT_ID)).isTrue();
         }

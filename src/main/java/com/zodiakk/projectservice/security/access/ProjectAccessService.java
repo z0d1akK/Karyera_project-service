@@ -100,7 +100,7 @@ public class ProjectAccessService {
         }
 
         return currentEmployeeId()
-                .map(employeeId -> isProjectManager(projectId, employeeId))
+                .map(employeeId -> isProjectManager(projectId, employeeId) || isAssignedManager(projectId, employeeId))
                 .orElse(false);
     }
 
@@ -110,7 +110,7 @@ public class ProjectAccessService {
         }
 
         return currentEmployeeId()
-                .map(employeeId -> isProjectManager(projectId, employeeId))
+                .map(employeeId -> isProjectManager(projectId, employeeId) || isAssignedManager(projectId, employeeId))
                 .orElse(false);
     }
 
@@ -192,6 +192,11 @@ public class ProjectAccessService {
         return projectRepository.findById(projectId)
                 .map(project -> manages(project, employeeId))
                 .orElse(false);
+    }
+
+    private boolean isAssignedManager(UUID projectId, UUID employeeId) {
+        return SecurityUtils.hasRole(SecurityConstants.MANAGER_AUTHORITY)
+                && projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(projectId, employeeId);
     }
 
     private boolean manages(Project project, UUID employeeId) {
