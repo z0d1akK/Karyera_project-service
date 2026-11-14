@@ -1,0 +1,105 @@
+databaseChangeLog:
+  - changeSet:
+      id: 021-seed-demo-project
+      author: zodiakk
+      comment: Demo project, assignments and completed tasks
+      changes:
+        - sql:
+            dbms: postgresql
+            splitStatements: true
+            sql: |
+              INSERT INTO projects (
+                  id, code, name, description, status, start_date, end_date,
+                  project_manager_id, delivery_manager_id, version, created_at, updated_at
+              ) VALUES (
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000511',
+                  'KARYERA',
+                  'Платформа Karyera',
+                  'Внутренняя платформа карьерного развития',
+                  'ACTIVE',
+                  DATE '2024-01-08',
+                  NULL,
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000102',
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000102',
+                  0, NOW(), NOW()
+              )
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO project_boards (id, project_id, name, created_at)
+              SELECT '9a1b0c2d-3e4f-4a5b-8c7d-000000000512', p.id, 'Основная доска', NOW()
+              FROM projects p
+              WHERE p.code = 'KARYERA'
+                AND NOT EXISTS (SELECT 1 FROM project_boards b WHERE b.project_id = p.id)
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO board_columns (id, board_id, code, name, position, is_initial, is_terminal)
+              SELECT v.id, b.id, v.code, v.name, v.position, v.is_initial, v.is_terminal
+              FROM project_boards b
+              JOIN projects p ON p.id = b.project_id AND p.code = 'KARYERA'
+              CROSS JOIN (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000513'::uuid, 'TODO', 'К выполнению', 0, TRUE, FALSE),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000514'::uuid, 'IN_PROGRESS', 'В работе', 1, FALSE, FALSE),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000515'::uuid, 'DONE', 'Готово', 2, FALSE, TRUE)
+              ) AS v(id, code, name, position, is_initial, is_terminal)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM board_columns c WHERE c.board_id = b.id AND (c.code = v.code OR c.position = v.position)
+              )
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO project_assignments (
+                  id, project_id, employee_id, project_role_id, start_date, end_date, allocation_percent, version, created_at, updated_at
+              )
+              SELECT v.id, p.id, v.employee_id, v.project_role_id, v.start_date, NULL, v.allocation_percent, 0, NOW(), NOW()
+              FROM projects p
+              CROSS JOIN (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000521'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000101'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000501'::uuid, DATE '2024-03-01', 100),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000522'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000102'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000503'::uuid, DATE '2024-01-08', 50),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000523'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000104'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000501'::uuid, DATE '2023-09-01', 100)
+              ) AS v(id, employee_id, project_role_id, start_date, allocation_percent)
+              WHERE p.code = 'KARYERA'
+                AND NOT EXISTS (
+                    SELECT 1 FROM project_assignments a
+                    WHERE a.project_id = p.id AND a.employee_id = v.employee_id AND a.end_date IS NULL
+                )
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO project_tasks (
+                  id, project_id, task_number, title, description, task_type_id, column_id, parent_task_id,
+                  priority, complexity, story_points, estimated_minutes, due_date, completed_at, board_position,
+                  reporter_employee_id, archived_at, version, created_at, updated_at
+              )
+              SELECT v.id, p.id, v.task_number, v.title, v.description,
+                     '9a1b0c2d-3e4f-4a5b-8c7d-000000000601',
+                     c.id,
+                     NULL, v.priority, v.complexity, v.story_points, v.estimated_minutes, CURRENT_DATE,
+                     NOW() - v.completed_ago, v.board_position,
+                     '9a1b0c2d-3e4f-4a5b-8c7d-000000000102', NULL, 0, NOW() - INTERVAL '20 days', NOW()
+              FROM projects p
+              JOIN project_boards b ON b.project_id = p.id
+              JOIN LATERAL (
+                  SELECT c0.id
+                  FROM board_columns c0
+                  WHERE c0.board_id = b.id AND c0.is_terminal = TRUE
+                  ORDER BY c0.position
+                  LIMIT 1
+              ) c ON TRUE
+              CROSS JOIN (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000531'::uuid, 100, 'API оценок', 'REST для career assessment', 'HIGH', 'HIGH', 8, 960, INTERVAL '10 days', 10),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000532'::uuid, 101, 'Карточка сотрудника', 'Профиль и навыки', 'MEDIUM', 'MEDIUM', 5, 480, INTERVAL '5 days', 11)
+              ) AS v(id, task_number, title, description, priority, complexity, story_points, estimated_minutes, completed_ago, board_position)
+              WHERE p.code = 'KARYERA'
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO task_assignees (id, task_id, assignment_id, assigned_at, unassigned_at)
+              SELECT v.id, t.id, a.id, NOW() - INTERVAL '18 days', NULL
+              FROM (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000541'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000531'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000101'::uuid),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000542'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000532'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000104'::uuid)
+              ) AS v(id, task_id, employee_id)
+              JOIN project_tasks t ON t.id = v.task_id
+              JOIN project_assignments a ON a.project_id = t.project_id AND a.employee_id = v.employee_id AND a.end_date IS NULL
+              ON CONFLICT DO NOTHING;

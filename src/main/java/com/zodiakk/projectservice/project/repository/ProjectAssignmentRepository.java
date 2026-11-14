@@ -19,6 +19,9 @@ public interface ProjectAssignmentRepository extends JpaRepository<ProjectAssign
 
     List<ProjectAssignment> findAllByEmployeeId(UUID employeeId);
 
+    @Query("SELECT DISTINCT a.employeeId FROM ProjectAssignment a WHERE a.projectId = :projectId")
+    List<UUID> findEmployeeIdsByProjectId(@Param("projectId") UUID projectId);
+
     boolean existsByProjectIdAndEmployeeIdAndEndDateIsNull(UUID projectId, UUID employeeId);
 
     boolean existsByProjectIdAndEmployeeId(UUID projectId, UUID employeeId);

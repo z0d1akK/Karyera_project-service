@@ -424,4 +424,9 @@ public class InternalProjectServiceImpl implements InternalProjectService {
         return loader.apply(nonNullIds).stream()
                 .collect(Collectors.toMap(idExtractor, Function.identity(), (first, second) -> first));
     }
+
+    @Override
+    public List<UUID> memberIds(UUID projectId) {
+        return projectAssignmentRepository.findEmployeeIdsByProjectId(projectId);
+    }
 }

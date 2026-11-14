@@ -28,5 +28,7 @@ public interface InternalProjectService {
 
     MemberEligibilityResponseDto getMemberEligibility(UUID projectId, UUID employeeId);
 
+    java.util.List<UUID> memberIds(UUID projectId);
+
     TaskCompletionEvidenceResponseDto getTaskCompletionEvidence(UUID taskId, UUID employeeId);
 }

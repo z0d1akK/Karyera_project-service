@@ -76,6 +76,12 @@ public class InternalProjectController {
         return ResponseEntity.ok(internalProjectService.getTaskStatistics(employeeId, periodStart, periodEnd));
     }
 
+    @GetMapping("/projects/{projectId}/member-ids")
+    @Operation(summary = "List employee identifiers assigned to a project")
+    public ResponseEntity<java.util.Map<String, java.util.List<UUID>>> memberIds(@PathVariable UUID projectId) {
+        return ResponseEntity.ok(java.util.Map.of("employeeIds", internalProjectService.memberIds(projectId)));
+    }
+
     @GetMapping("/projects/{projectId}/members/{employeeId}/eligibility")
     @Operation(summary = "Check project member eligibility",
             description = "Returns project membership facts for career development validation")
