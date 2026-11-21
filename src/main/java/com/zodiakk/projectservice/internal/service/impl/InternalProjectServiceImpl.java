@@ -273,6 +273,7 @@ public class InternalProjectServiceImpl implements InternalProjectService {
 
         Map<String, Long> completedByType = new TreeMap<>();
         Map<String, Long> completedByComplexity = new TreeMap<>();
+        Map<UUID, Long> completedByProject = new LinkedHashMap<>();
 
         for (ProjectTask task : completed) {
             String type = typeCodes.getOrDefault(task.getTaskTypeId(), "UNKNOWN");
@@ -280,6 +281,7 @@ public class InternalProjectServiceImpl implements InternalProjectService {
 
             String complexity = task.getComplexity() != null ? task.getComplexity().name() : "UNSPECIFIED";
             completedByComplexity.merge(complexity, 1L, Long::sum);
+            completedByProject.merge(task.getProjectId(), 1L, Long::sum);
         }
 
         return new TaskStatisticsResponseDto(
@@ -289,7 +291,8 @@ public class InternalProjectServiceImpl implements InternalProjectService {
                 completed.size(),
                 new LinkedHashMap<>(completedByType),
                 new LinkedHashMap<>(completedByComplexity),
-                projectIds.size()
+                projectIds.size(),
+                completedByProject
         );
     }
 
@@ -428,5 +431,17 @@ public class InternalProjectServiceImpl implements InternalProjectService {
     @Override
     public List<UUID> memberIds(UUID projectId) {
         return projectAssignmentRepository.findEmployeeIdsByProjectId(projectId);
+    }
+
+    @Override
+    public boolean managesProject(UUID projectId, UUID employeeId) {
+        if (projectId == null || employeeId == null) {
+            return false;
+        }
+
+        return projectRepository.findById(projectId)
+                .map(project -> employeeId.equals(project.getProjectManagerId())
+                        || employeeId.equals(project.getDeliveryManagerId()))
+                .orElse(false);
     }
 }

@@ -247,7 +247,7 @@ class ProjectAssignmentServiceImplTest {
             when(employeeDirectoryService.requireById(EMPLOYEE_ID)).thenReturn(employee);
             stubNoOpenAssignment();
             when(projectAssignmentMapper.toEntity(request)).thenReturn(entity);
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
             ProjectAssignmentResponseDto result = projectAssignmentService.create(PROJECT_ID, request);
@@ -471,7 +471,7 @@ class ProjectAssignmentServiceImplTest {
             when(projectRoleRepository.findById(ROLE_ID)).thenReturn(Optional.of(currentRole));
             when(projectRoleRepository.findById(NEW_ROLE_ID)).thenReturn(Optional.of(newRole));
             applyUpdate(request, entity);
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of(EMPLOYEE_ID, employee));
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
@@ -496,7 +496,7 @@ class ProjectAssignmentServiceImplTest {
 
             when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
             when(projectRoleRepository.findById(ROLE_ID)).thenReturn(Optional.of(currentRole));
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of());
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
@@ -519,7 +519,7 @@ class ProjectAssignmentServiceImplTest {
             when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
             when(projectRoleRepository.findById(NEW_ROLE_ID)).thenReturn(Optional.of(newRole));
             applyUpdate(request, entity);
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of());
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
@@ -676,12 +676,12 @@ class ProjectAssignmentServiceImplTest {
             ProjectAssignmentEndRequestDto request = ProjectAssignmentEndRequestDto.builder()
                     .endDate(END)
                     .comment("Finished")
-                    .expectedVersion(99L)
+                    .expectedVersion(1L)
                     .build();
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
 
             when(projectAssignmentRepository.findByIdForUpdate(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any()))
                     .thenReturn(Map.of(EMPLOYEE_ID, employee(EMPLOYEE_ID, "Ada Lovelace", true)));
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
@@ -708,11 +708,11 @@ class ProjectAssignmentServiceImplTest {
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
 
             when(projectAssignmentRepository.findByIdForUpdate(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of());
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
-            projectAssignmentService.end(ASSIGNMENT_ID, ProjectAssignmentEndRequestDto.builder().build());
+            projectAssignmentService.end(ASSIGNMENT_ID, ProjectAssignmentEndRequestDto.builder().expectedVersion(1L).build());
 
             assertThat(entity.getEndDate()).isEqualTo(LocalDate.now());
             verify(outboxEventService).saveEvent(
@@ -732,13 +732,13 @@ class ProjectAssignmentServiceImplTest {
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
 
             when(projectAssignmentRepository.findByIdForUpdate(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
-            when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
             when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of());
             when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
 
             projectAssignmentService.end(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentEndRequestDto.builder().endDate(END).build()
+                    ProjectAssignmentEndRequestDto.builder().endDate(END).expectedVersion(1L).build()
             );
 
             assertThat(entity.getEndDate()).isEqualTo(END);
@@ -747,8 +747,9 @@ class ProjectAssignmentServiceImplTest {
         @Test
         @DisplayName("returns an already ended assignment without saving")
         void shouldReturnAlreadyEndedAssignment() {
-            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, END);
-            entity.setStartDate(END.plusDays(10));
+            LocalDate endedOn = LocalDate.now().minusDays(1);
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, endedOn);
+            entity.setStartDate(endedOn.minusDays(10));
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
             expected.setProjectRoleName("preset role");
 
@@ -759,15 +760,44 @@ class ProjectAssignmentServiceImplTest {
 
             ProjectAssignmentResponseDto result = projectAssignmentService.end(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentEndRequestDto.builder().endDate(START).build()
+                    ProjectAssignmentEndRequestDto.builder().endDate(START).expectedVersion(1L).build()
             );
 
             assertThat(result).isSameAs(expected);
-            assertThat(entity.getEndDate()).isEqualTo(END);
+            assertThat(entity.getEndDate()).isEqualTo(endedOn);
             assertThat(result.getEmployeeFullName()).isEqualTo("Ada Lovelace");
             assertThat(result.getProjectRoleName()).isEqualTo("preset role");
-            verify(projectAssignmentRepository, never()).save(any());
+            verify(projectAssignmentRepository, never()).saveAndFlush(any());
             verifyNoInteractions(outboxEventService);
+        }
+
+        @Test
+        @DisplayName("brings a planned end date forward")
+        void shouldEndAssignmentWithFutureEndDate() {
+            LocalDate plannedEnd = LocalDate.now().plusMonths(3);
+            LocalDate actualEnd = LocalDate.now();
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, plannedEnd);
+            entity.setStartDate(LocalDate.of(2026, 1, 1));
+            ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
+
+            when(projectAssignmentRepository.findByIdForUpdate(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
+            when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
+            when(employeeDirectoryService.resolveAll(any())).thenReturn(Map.of());
+            when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
+
+            projectAssignmentService.end(
+                    ASSIGNMENT_ID,
+                    ProjectAssignmentEndRequestDto.builder().endDate(actualEnd).expectedVersion(1L).build()
+            );
+
+            assertThat(entity.getEndDate()).isEqualTo(actualEnd);
+            verify(outboxEventService).saveEvent(
+                    eq(ASSIGNMENT_ID),
+                    eq(EventConstants.AGGREGATE_PROJECT_ASSIGNMENT),
+                    eq(EventConstants.PROJECT_ASSIGNMENT_ENDED),
+                    eq(EventConstants.DEFAULT_EVENT_VERSION),
+                    any()
+            );
         }
 
         @Test
@@ -779,7 +809,7 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.end(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentEndRequestDto.builder().endDate(START.minusDays(1)).build()
+                    ProjectAssignmentEndRequestDto.builder().endDate(START.minusDays(1)).expectedVersion(1L).build()
             ))
                     .isInstanceOf(InvalidAssignmentDatesException.class);
 
@@ -847,7 +877,7 @@ class ProjectAssignmentServiceImplTest {
     ) {
         stubCreatePreconditions();
         when(projectAssignmentMapper.toEntity(request)).thenReturn(entity);
-        when(projectAssignmentRepository.save(entity)).thenReturn(entity);
+        when(projectAssignmentRepository.saveAndFlush(entity)).thenReturn(entity);
         when(projectAssignmentMapper.toResponseDto(entity)).thenReturn(expected);
     }
 

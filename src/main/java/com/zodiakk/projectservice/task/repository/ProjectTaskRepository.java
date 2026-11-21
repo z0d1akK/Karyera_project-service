@@ -26,6 +26,15 @@ public interface ProjectTaskRepository extends JpaRepository<ProjectTask, UUID>,
 
     long countByProjectIdAndArchivedAtIsNull(UUID projectId);
 
+    @Query("""
+            SELECT t.projectId, COUNT(t.id)
+            FROM ProjectTask t
+            WHERE t.archivedAt IS NULL
+              AND t.projectId IN :projectIds
+            GROUP BY t.projectId
+            """)
+    List<Object[]> countOpenGroupedByProjectId(@Param("projectIds") Collection<UUID> projectIds);
+
     long countByColumnIdAndArchivedAtIsNull(UUID columnId);
 
     long countByTaskTypeId(UUID taskTypeId);

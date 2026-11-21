@@ -348,23 +348,21 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false for HR who does not manage the project")
-        void shouldBeFalseForHr() {
+        @DisplayName("is true for HR without loading the project")
+        void shouldBeTrueForHr() {
             authenticate(HR_ROLE);
-            stubCurrentEmployee(EMPLOYEE_ID);
-            stubProject(OTHER_EMPLOYEE_ID, null);
 
-            assertThat(projectAccessService.canEditProject(PROJECT_ID)).isFalse();
+            assertThat(projectAccessService.canEditProject(PROJECT_ID)).isTrue();
+            verifyNoInteractions(projectRepository, employeeDirectoryService, projectAssignmentRepository);
         }
 
         @Test
         @DisplayName("is true for HR who is the project manager")
         void shouldBeTrueForHrProjectManager() {
             authenticate(HR_ROLE);
-            stubCurrentEmployee(EMPLOYEE_ID);
-            stubProject(EMPLOYEE_ID, null);
 
             assertThat(projectAccessService.canEditProject(PROJECT_ID)).isTrue();
+            verifyNoInteractions(projectRepository, employeeDirectoryService, projectAssignmentRepository);
         }
 
         @Test
@@ -378,15 +376,13 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is true for a MANAGER assigned to the project")
-        void shouldBeTrueForAssignedManager() {
+        @DisplayName("is false for a MANAGER who is only assigned to the project")
+        void shouldBeFalseForAssignedManager() {
             authenticate(MANAGER_ROLE);
             stubCurrentEmployee(EMPLOYEE_ID);
             stubProject(OTHER_EMPLOYEE_ID, null);
-            when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
-                    .thenReturn(true);
 
-            assertThat(projectAccessService.canEditProject(PROJECT_ID)).isTrue();
+            assertThat(projectAccessService.canEditProject(PROJECT_ID)).isFalse();
         }
 
         @Test
@@ -484,15 +480,13 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is true for a MANAGER assigned to the project")
-        void shouldBeTrueForAssignedManager() {
+        @DisplayName("is false for a MANAGER who is only assigned to the project")
+        void shouldBeFalseForAssignedManager() {
             authenticate(MANAGER_ROLE);
             stubCurrentEmployee(EMPLOYEE_ID);
             stubProject(OTHER_EMPLOYEE_ID, null);
-            when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
-                    .thenReturn(true);
 
-            assertThat(projectAccessService.canManageProjectMembers(PROJECT_ID)).isTrue();
+            assertThat(projectAccessService.canManageProjectMembers(PROJECT_ID)).isFalse();
         }
 
         @Test
@@ -533,6 +527,81 @@ class ProjectAccessServiceTest {
 
             assertThat(projectAccessService.canManageProjectMembers(PROJECT_ID)).isFalse();
             verifyNoInteractions(projectRepository);
+        }
+    }
+
+    @Nested
+    @DisplayName("canManageAssignment")
+    class CanManageAssignment {
+
+        @Test
+        @DisplayName("is false when the assignment id is missing")
+        void shouldBeFalseWithoutAssignmentId() {
+            authenticate(EMPLOYEE_ROLE);
+
+            assertThat(projectAccessService.canManageAssignment(null)).isFalse();
+            verifyNoInteractions(projectAssignmentRepository, projectRepository, employeeDirectoryService);
+        }
+
+        @Test
+        @DisplayName("is true for ADMIN without looking up the assignment")
+        void shouldBeTrueForAdmin() {
+            authenticate(ADMIN_ROLE);
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isTrue();
+            verifyNoInteractions(projectAssignmentRepository, projectRepository, employeeDirectoryService);
+        }
+
+        @Test
+        @DisplayName("is true for HR without looking up the assignment")
+        void shouldBeTrueForHr() {
+            authenticate(HR_ROLE);
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isTrue();
+            verifyNoInteractions(projectAssignmentRepository, projectRepository, employeeDirectoryService);
+        }
+
+        @Test
+        @DisplayName("is true for the delivery manager of the assignment project")
+        void shouldBeTrueForDeliveryManager() {
+            authenticate(EMPLOYEE_ROLE);
+            stubCurrentEmployee(EMPLOYEE_ID);
+            stubAssignment(PROJECT_ID);
+            stubProject(OTHER_EMPLOYEE_ID, EMPLOYEE_ID);
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isTrue();
+        }
+
+        @Test
+        @DisplayName("is false for a MANAGER who is only assigned to the assignment project")
+        void shouldBeFalseForAssignedManager() {
+            authenticate(MANAGER_ROLE);
+            stubCurrentEmployee(EMPLOYEE_ID);
+            stubAssignment(PROJECT_ID);
+            stubProject(OTHER_EMPLOYEE_ID, null);
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isFalse();
+        }
+
+        @Test
+        @DisplayName("is false when the assignment does not exist")
+        void shouldBeFalseWhenAssignmentIsMissing() {
+            authenticate(EMPLOYEE_ROLE);
+            when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.empty());
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isFalse();
+            verifyNoInteractions(projectRepository, employeeDirectoryService);
+        }
+
+        @Test
+        @DisplayName("is false for an employee who does not manage the assignment project")
+        void shouldBeFalseForUnrelatedEmployee() {
+            authenticate(EMPLOYEE_ROLE);
+            stubCurrentEmployee(EMPLOYEE_ID);
+            stubAssignment(PROJECT_ID);
+            stubProject(OTHER_EMPLOYEE_ID, null);
+
+            assertThat(projectAccessService.canManageAssignment(ASSIGNMENT_ID)).isFalse();
         }
     }
 
@@ -804,14 +873,12 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false for HR who does not manage the project")
-        void shouldBeFalseForHr() {
+        @DisplayName("is true for HR who does not manage the project")
+        void shouldBeTrueForHr() {
             authenticate(HR_ROLE);
-            stubCurrentEmployee(EMPLOYEE_ID);
-            stubProject(OTHER_EMPLOYEE_ID, null);
             stubMilestone();
 
-            assertThat(projectAccessService.canEditMilestone(MILESTONE_ID)).isFalse();
+            assertThat(projectAccessService.canEditMilestone(MILESTONE_ID)).isTrue();
         }
 
         @Test
@@ -883,14 +950,12 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false for HR who does not manage the project")
-        void shouldBeFalseForHr() {
+        @DisplayName("is true for HR who does not manage the project")
+        void shouldBeTrueForHr() {
             authenticate(HR_ROLE);
-            stubCurrentEmployee(EMPLOYEE_ID);
-            stubProject(null, OTHER_EMPLOYEE_ID);
             stubLink();
 
-            assertThat(projectAccessService.canEditLink(LINK_ID)).isFalse();
+            assertThat(projectAccessService.canEditLink(LINK_ID)).isTrue();
         }
 
         @Test
@@ -1008,7 +1073,7 @@ class ProjectAccessServiceTest {
         @Test
         @DisplayName("is false when the current employee cannot be resolved")
         void shouldBeFalseWithoutCurrentEmployee() {
-            authenticate(HR_ROLE);
+            authenticate(EMPLOYEE_ROLE);
             when(employeeDirectoryService.findCurrentEmployeeId()).thenReturn(Optional.empty());
             stubBoard();
 
@@ -1357,6 +1422,16 @@ class ProjectAccessServiceTest {
                         .id(PROJECT_ID)
                         .projectManagerId(projectManagerId)
                         .deliveryManagerId(deliveryManagerId)
+                        .build()
+        ));
+    }
+
+    private void stubAssignment(UUID projectId) {
+        when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(
+                ProjectAssignment.builder()
+                        .id(ASSIGNMENT_ID)
+                        .projectId(projectId)
+                        .employeeId(OTHER_EMPLOYEE_ID)
                         .build()
         ));
     }

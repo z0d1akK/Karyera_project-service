@@ -1,7 +1,9 @@
 package com.zodiakk.projectservice.project.controller;
 
 import com.zodiakk.projectservice.common.dto.response.ApiErrorResponse;
+import com.zodiakk.projectservice.common.dto.PageRequestDto;
 import com.zodiakk.projectservice.project.dto.request.action.ProjectAssignmentEndRequestDto;
+import com.zodiakk.projectservice.project.dto.request.filter.ProjectAssignmentFilterDto;
 import com.zodiakk.projectservice.project.dto.request.update.ProjectAssignmentUpdateRequestDto;
 import com.zodiakk.projectservice.project.dto.response.ProjectAssignmentResponseDto;
 import com.zodiakk.projectservice.project.service.ProjectAssignmentService;
@@ -14,6 +16,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +34,15 @@ import java.util.UUID;
 public class ProjectAssignmentController {
 
     private final ProjectAssignmentService projectAssignmentService;
+
+    @GetMapping("/search")
+    @Operation(summary = "List assignments", description = "Returns assignments, including the caller's own participation in one query")
+    public ResponseEntity<Page<ProjectAssignmentResponseDto>> findAll(
+            @Valid ProjectAssignmentFilterDto filter,
+            @Valid PageRequestDto pageRequest
+    ) {
+        return ResponseEntity.ok(projectAssignmentService.findAll(filter, pageRequest));
+    }
 
     @PatchMapping("/{id}")
     @Operation(summary = "Update assignment", description = "Updates an existing project assignment")

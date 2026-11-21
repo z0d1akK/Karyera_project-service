@@ -54,6 +54,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -939,8 +940,12 @@ class ProjectServiceImplTest {
     }
 
     private void stubCounts(UUID projectId) {
-        when(projectAssignmentRepository.countByProjectId(projectId)).thenReturn(MEMBER_COUNT);
-        when(projectTaskRepository.countByProjectIdAndArchivedAtIsNull(projectId)).thenReturn(TASK_COUNT);
+        lenient().when(projectAssignmentRepository.countByProjectId(projectId)).thenReturn(MEMBER_COUNT);
+        lenient().when(projectTaskRepository.countByProjectIdAndArchivedAtIsNull(projectId)).thenReturn(TASK_COUNT);
+        lenient().when(projectAssignmentRepository.countGroupedByProjectId(any()))
+                .thenReturn(List.<Object[]>of(new Object[] {projectId, MEMBER_COUNT}));
+        lenient().when(projectTaskRepository.countOpenGroupedByProjectId(any()))
+                .thenReturn(List.<Object[]>of(new Object[] {projectId, TASK_COUNT}));
     }
 
     private void stubResponse(Project project, ProjectResponseDto response) {

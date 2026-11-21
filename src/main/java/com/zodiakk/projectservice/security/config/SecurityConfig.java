@@ -6,6 +6,7 @@ import com.zodiakk.projectservice.security.filter.InternalApiKeyFilter;
 import com.zodiakk.projectservice.security.handler.CustomAccessDeniedHandler;
 import com.zodiakk.projectservice.security.handler.CustomAuthenticationEntryPoint;
 import com.zodiakk.projectservice.security.principal.CurrentUser;
+import com.zodiakk.projectservice.security.util.SecurityUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -106,7 +107,8 @@ public class SecurityConfig {
                 String role = request.getHeader(Headers.USER_ROLE);
                 String email = request.getHeader(Headers.USER_EMAIL);
 
-                if (userId == null || role == null || email == null) {
+                if (userId == null || role == null || email == null
+                        || !SecurityUtils.keysMatch(internalApiKey, request.getHeader(Headers.INTERNAL_KEY))) {
                     return null;
                 }
 

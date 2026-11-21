@@ -133,7 +133,8 @@ public abstract class AbstractIntegrationTest {
         return builder
                 .header(USER_ID_HEADER, userId.toString())
                 .header(USER_ROLE_HEADER, role)
-                .header(USER_EMAIL_HEADER, "user-" + userId + "@company.com");
+                .header(USER_EMAIL_HEADER, "user-" + userId + "@company.com")
+                .header(INTERNAL_KEY_HEADER, INTERNAL_API_KEY);
     }
 
     protected <B extends AbstractMockHttpServletRequestBuilder<B>> B asHr(B builder) {

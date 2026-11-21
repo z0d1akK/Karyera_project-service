@@ -15,6 +15,14 @@ public interface ProjectAssignmentRepository extends JpaRepository<ProjectAssign
 
     long countByProjectId(UUID projectId);
 
+    @Query("""
+            SELECT a.projectId, COUNT(a.id)
+            FROM ProjectAssignment a
+            WHERE a.projectId IN :projectIds
+            GROUP BY a.projectId
+            """)
+    List<Object[]> countGroupedByProjectId(@Param("projectIds") Collection<UUID> projectIds);
+
     long countByProjectRoleId(UUID projectRoleId);
 
     List<ProjectAssignment> findAllByEmployeeId(UUID employeeId);

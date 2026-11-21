@@ -87,8 +87,15 @@ public class ProjectServiceImpl implements ProjectService {
         Page<Project> page = projectRepository.findAll(specification, pageable);
 
         Map<UUID, EmployeeReferenceDto> employees = resolveEmployees(page.getContent());
+        List<UUID> projectIds = page.getContent().stream().map(Project::getId).toList();
+        Map<UUID, Long> memberCounts = projectIds.isEmpty()
+                ? Map.of()
+                : countByProject(projectAssignmentRepository.countGroupedByProjectId(projectIds));
+        Map<UUID, Long> taskCounts = projectIds.isEmpty()
+                ? Map.of()
+                : countByProject(projectTaskRepository.countOpenGroupedByProjectId(projectIds));
 
-        return page.map(project -> toResponseDto(project, employees));
+        return page.map(project -> toResponseDto(project, employees, memberCounts, taskCounts));
     }
 
     @Override
@@ -221,6 +228,15 @@ public class ProjectServiceImpl implements ProjectService {
             Project project,
             Map<UUID, EmployeeReferenceDto> employees
     ) {
+        return toResponseDto(project, employees, null, null);
+    }
+
+    private ProjectResponseDto toResponseDto(
+            Project project,
+            Map<UUID, EmployeeReferenceDto> employees,
+            Map<UUID, Long> memberCounts,
+            Map<UUID, Long> taskCounts
+    ) {
         ProjectResponseDto response = projectMapper.toResponseDto(project);
 
         if (project.getProjectManagerId() != null) {
@@ -230,12 +246,23 @@ public class ProjectServiceImpl implements ProjectService {
             response.setDeliveryManager(employees.get(project.getDeliveryManagerId()));
         }
 
-        response.setMemberCount(projectAssignmentRepository.countByProjectId(project.getId()));
-        response.setTaskCount(
-                projectTaskRepository.countByProjectIdAndArchivedAtIsNull(project.getId())
-        );
+        if (memberCounts == null) {
+            response.setMemberCount(projectAssignmentRepository.countByProjectId(project.getId()));
+            response.setTaskCount(projectTaskRepository.countByProjectIdAndArchivedAtIsNull(project.getId()));
+        } else {
+            response.setMemberCount(memberCounts.getOrDefault(project.getId(), 0L));
+            response.setTaskCount(taskCounts.getOrDefault(project.getId(), 0L));
+        }
 
         return response;
+    }
+
+    private Map<UUID, Long> countByProject(List<Object[]> rows) {
+        Map<UUID, Long> counts = new java.util.HashMap<>();
+        for (Object[] row : rows) {
+            counts.put((UUID) row[0], (Long) row[1]);
+        }
+        return counts;
     }
 
     private void validateCodeUniqueness(String code) {

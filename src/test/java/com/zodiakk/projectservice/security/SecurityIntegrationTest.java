@@ -83,9 +83,12 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
                         .param("workDate", "2026-01-01"))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(asAdmin(get("/internal/v1/projects/{projectId}/work-eligibility", projectId)
+        mockMvc.perform(get("/internal/v1/projects/{projectId}/work-eligibility", projectId)
+                        .header(USER_ID_HEADER, UUID.randomUUID().toString())
+                        .header(USER_ROLE_HEADER, "ADMIN")
+                        .header(USER_EMAIL_HEADER, "admin@company.com")
                         .param("employeeId", UUID.randomUUID().toString())
-                        .param("workDate", "2026-01-01")))
+                        .param("workDate", "2026-01-01"))
                 .andExpect(status().isUnauthorized());
     }
 

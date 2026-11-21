@@ -16,6 +16,7 @@ import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.outbox.service.OutboxEventService;
 import com.zodiakk.projectservice.project.entity.Project;
 import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
+import com.zodiakk.projectservice.project.repository.ProjectAssignmentRepository;
 import com.zodiakk.projectservice.project.repository.ProjectRepository;
 import com.zodiakk.projectservice.task.dto.request.action.TaskBoardPositionUpdateRequestDto;
 import com.zodiakk.projectservice.task.dto.request.action.TaskParentUpdateRequestDto;
@@ -146,6 +147,9 @@ class ProjectTaskServiceImplTest {
     private TaskActivityService taskActivityService;
 
     @Mock
+    private ProjectAssignmentRepository projectAssignmentRepository;
+
+    @Mock
     private OutboxEventService outboxEventService;
 
     @Mock
@@ -156,6 +160,7 @@ class ProjectTaskServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(taskAssigneeRepository.findAllByTaskIdAndUnassignedAtIsNull(any())).thenReturn(List.of());
         lenient().when(employeeDirectoryService.getCurrentEmployee()).thenReturn(
                 EmployeeReferenceDto.builder().employeeId(EMPLOYEE_ID).fullName("Ada").active(true).build()
         );
@@ -947,8 +952,6 @@ class ProjectTaskServiceImplTest {
         @DisplayName("places a card between two neighbours")
         void shouldPlaceBetweenNeighbours() {
             ProjectTask task = movableTask(COLUMN_ID);
-            ProjectTask before = neighbour(BEFORE_ID, new BigDecimal("1024"));
-            ProjectTask after = neighbour(AFTER_ID, new BigDecimal("3072"));
             stubMove(task, column(COLUMN_ID, false));
 
             service.move(TASK_ID, moveRequest(COLUMN_ID, BEFORE_ID, AFTER_ID));

@@ -11,6 +11,8 @@ import com.zodiakk.projectservice.common.enums.TaskRelationType;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.outbox.service.OutboxEventService;
 import com.zodiakk.projectservice.project.entity.Project;
+import com.zodiakk.projectservice.project.entity.ProjectAssignment;
+import com.zodiakk.projectservice.project.repository.ProjectAssignmentRepository;
 import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
 import com.zodiakk.projectservice.project.repository.ProjectRepository;
 import com.zodiakk.projectservice.task.dto.request.action.TaskBoardPositionUpdateRequestDto;
@@ -20,6 +22,7 @@ import com.zodiakk.projectservice.task.dto.request.filter.ProjectTaskFilterDto;
 import com.zodiakk.projectservice.task.dto.request.update.ProjectTaskUpdateRequestDto;
 import com.zodiakk.projectservice.task.dto.response.ProjectTaskResponseDto;
 import com.zodiakk.projectservice.task.entity.ProjectTask;
+import com.zodiakk.projectservice.task.entity.TaskAssignee;
 import com.zodiakk.projectservice.task.entity.TaskRelation;
 import com.zodiakk.projectservice.task.entity.TaskType;
 import com.zodiakk.projectservice.task.exception.task.CrossProjectParentException;
@@ -99,6 +102,8 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
     private final TaskAssigneeMapper taskAssigneeMapper;
 
     private final TaskActivityService taskActivityService;
+
+    private final ProjectAssignmentRepository projectAssignmentRepository;
 
     private final OutboxEventService outboxEventService;
 
@@ -552,13 +557,15 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
                             "taskId", task.getId(),
                             "projectId", task.getProjectId(),
                             "previousColumnId", previousColumnId,
-                            "columnId", task.getColumnId()
+                            "columnId", task.getColumnId(),
+                            "employeeIds", assigneeEmployeeIds(task.getId())
                     )
             );
         }
     }
 
     private void saveCompletedEvent(ProjectTask task, UUID previousColumnId) {
+        List<UUID> employeeIds = assigneeEmployeeIds(task.getId());
         outboxEventService.saveEvent(
                 task.getId(),
                 EventConstants.AGGREGATE_PROJECT_TASK,
@@ -570,9 +577,26 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
                         "taskNumber", task.getTaskNumber(),
                         "previousColumnId", previousColumnId,
                         "columnId", task.getColumnId(),
-                        "completedAt", task.getCompletedAt()
+                        "completedAt", task.getCompletedAt(),
+                        "employeeId", employeeIds.isEmpty() ? null : employeeIds.get(0),
+                        "employeeIds", employeeIds
                 )
         );
+    }
+
+    private List<UUID> assigneeEmployeeIds(UUID taskId) {
+        List<UUID> assignmentIds = taskAssigneeRepository.findAllByTaskIdAndUnassignedAtIsNull(taskId)
+                .stream()
+                .map(TaskAssignee::getAssignmentId)
+                .toList();
+        if (assignmentIds.isEmpty()) {
+            return List.of();
+        }
+        return projectAssignmentRepository.findAllById(assignmentIds).stream()
+                .map(ProjectAssignment::getEmployeeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
     }
 
     private boolean isTerminalColumn(UUID columnId) {

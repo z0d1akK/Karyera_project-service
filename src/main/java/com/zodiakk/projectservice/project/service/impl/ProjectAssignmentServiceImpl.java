@@ -31,6 +31,7 @@ import com.zodiakk.projectservice.security.access.ProjectAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -136,7 +137,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
         validateAllocation(request.getAllocationPercent());
 
         ProjectAssignment assignment = projectAssignmentMapper.toEntity(request);
-        ProjectAssignment saved = projectAssignmentRepository.save(assignment);
+        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
 
         outboxEventService.saveEvent(
                 saved.getId(),
@@ -154,7 +155,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
     }
 
     @Override
-    @PreAuthorize("@projectAccess.canManageProjectMembers(#id)")
+    @PreAuthorize("@projectAccess.canManageAssignment(#id)")
     @Transactional
     public ProjectAssignmentResponseDto update(UUID id, ProjectAssignmentUpdateRequestDto request) {
         ProjectAssignment assignment = findById(id);
@@ -179,7 +180,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
 
         projectAssignmentMapper.updateEntity(request, assignment);
 
-        ProjectAssignment saved = projectAssignmentRepository.save(assignment);
+        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
 
         return toResponseDto(
                 saved,
@@ -189,13 +190,17 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
     }
 
     @Override
-    @PreAuthorize("@projectAccess.canManageProjectMembers(#id)")
+    @PreAuthorize("@projectAccess.canManageAssignment(#id)")
     @Transactional
     public ProjectAssignmentResponseDto end(UUID id, ProjectAssignmentEndRequestDto request) {
         ProjectAssignment assignment = projectAssignmentRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProjectAssignmentNotFoundException(id));
 
-        if (assignment.getEndDate() != null) {
+        if (request.getExpectedVersion() == null || !request.getExpectedVersion().equals(assignment.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ProjectAssignment.class, assignment.getId());
+        }
+
+        if (assignment.getEndDate() != null && !assignment.getEndDate().isAfter(LocalDate.now())) {
             return toResponseDto(
                     assignment,
                     employeeDirectoryService.resolveAll(List.of(assignment.getEmployeeId())),
@@ -210,7 +215,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
         validateDates(assignment.getStartDate(), endDate);
 
         assignment.setEndDate(endDate);
-        ProjectAssignment saved = projectAssignmentRepository.save(assignment);
+        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
 
         outboxEventService.saveEvent(
                 saved.getId(),

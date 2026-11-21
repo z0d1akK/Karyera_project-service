@@ -30,5 +30,7 @@ public interface InternalProjectService {
 
     java.util.List<UUID> memberIds(UUID projectId);
 
+    boolean managesProject(UUID projectId, UUID employeeId);
+
     TaskCompletionEvidenceResponseDto getTaskCompletionEvidence(UUID taskId, UUID employeeId);
 }

@@ -198,13 +198,16 @@ class ProjectApiIntegrationTest extends AbstractIntegrationTest {
                 .param("size", "20")
                 .param("sortBy", "startDate")
                 .param("sortDirection", "DESC"), null, 200);
-        submit(patch("/api/v1/assignments/{id}", idOf(assignment)),
+        JsonNode updatedAssignment = submit(patch("/api/v1/assignments/{id}", idOf(assignment)),
                 ProjectAssignmentUpdateRequestDto.builder()
                         .allocationPercent(new BigDecimal("80.00"))
                         .build(),
                 200);
         submit(post("/api/v1/assignments/{id}/end", idOf(assignment)),
-                ProjectAssignmentEndRequestDto.builder().comment("Rolled off the project").build(),
+                ProjectAssignmentEndRequestDto.builder()
+                        .expectedVersion(versionOf(updatedAssignment))
+                        .comment("Rolled off the project")
+                        .build(),
                 200);
 
         JsonNode milestone = submit(post("/api/v1/projects/{id}/milestones", projectId),

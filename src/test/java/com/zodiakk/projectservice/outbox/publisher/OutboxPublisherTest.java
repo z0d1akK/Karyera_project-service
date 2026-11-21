@@ -27,7 +27,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -192,8 +191,8 @@ class OutboxPublisherTest {
         }
 
         @Test
-        @DisplayName("marks the event failed when the send times out")
-        void shouldMarkFailedWhenSendTimesOut() {
+        @DisplayName("leaves an in-flight send claimed when the broker has not answered")
+        void shouldLeaveInFlightSendClaimed() {
             OutboxPublisher shortTimeoutPublisher = publisherWithSendTimeout(0L);
             OutboxEvent event = event(1);
             CompletableFuture<SendResult<String, String>> neverCompletes = new CompletableFuture<>();
@@ -204,7 +203,7 @@ class OutboxPublisherTest {
 
             shortTimeoutPublisher.publishPendingEvents();
 
-            verify(claimService, timeout(5_000)).markFailed(EVENT_ID, 1);
+            verify(claimService, never()).markFailed(any(), anyInt());
             verify(claimService, never()).markPublished(any(), anyInt());
         }
 

@@ -28,6 +28,9 @@ public record TaskStatisticsResponseDto(
         Map<String, Long> completedByComplexity,
 
         @Schema(description = "Number of projects the employee participated in during the period")
-        long projectsParticipated
+        long projectsParticipated,
+
+        @Schema(description = "Completed tasks grouped by project id")
+        Map<UUID, Long> completedByProject
 ) {
 }
