@@ -29,6 +29,7 @@ import com.zodiakk.projectservice.task.exception.task.CrossProjectParentExceptio
 import com.zodiakk.projectservice.task.exception.task.InvalidParentTaskTypeException;
 import com.zodiakk.projectservice.task.exception.task.ProjectTaskNotFoundException;
 import com.zodiakk.projectservice.task.exception.task.TaskArchivedException;
+import com.zodiakk.projectservice.task.exception.task.TaskBlockedException;
 import com.zodiakk.projectservice.task.exception.task.TaskHasChildrenException;
 import com.zodiakk.projectservice.task.exception.task.TaskHierarchyCycleException;
 import com.zodiakk.projectservice.task.exception.type.TaskTypeInactiveException;
@@ -46,6 +47,7 @@ import com.zodiakk.projectservice.task.service.TaskActivityService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -220,9 +222,11 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         }
 
         UUID previousColumnId = task.getColumnId();
+        OffsetDateTime previousCompletedAt = task.getCompletedAt();
 
         if (request.getColumnId() != null && !request.getColumnId().equals(task.getColumnId())) {
             BoardColumn column = requireColumn(task.getProjectId(), request.getColumnId());
+            rejectBlockedCompletion(task, column);
             applyColumnChange(task, column);
             changes.put("columnId", previousColumnId);
         }
@@ -257,7 +261,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         }
 
         if (previousColumnId != null && !previousColumnId.equals(saved.getColumnId())) {
-            emitCompletionEvents(saved, previousColumnId);
+            emitCompletionEvents(saved, previousColumnId, previousCompletedAt);
         }
 
         if (request.getComplexity() != null
@@ -368,7 +372,12 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
             throw new TaskArchivedException(id);
         }
 
+        if (request.getExpectedVersion() == null || !request.getExpectedVersion().equals(task.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ProjectTask.class, task.getId());
+        }
+
         BoardColumn targetColumn = requireColumn(task.getProjectId(), request.getTargetColumnId());
+        rejectBlockedCompletion(task, targetColumn);
 
         ProjectTask beforeTask = requireNeighbour(request.getBeforeTaskId(), targetColumn.getId(), id);
         ProjectTask afterTask = requireNeighbour(request.getAfterTaskId(), targetColumn.getId(), id);
@@ -383,6 +392,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         BigDecimal newPosition = calculatePosition(targetColumn.getId(), beforeTask, afterTask);
 
         UUID previousColumnId = task.getColumnId();
+        OffsetDateTime previousCompletedAt = task.getCompletedAt();
 
         task.setColumnId(targetColumn.getId());
         task.setBoardPosition(newPosition);
@@ -404,7 +414,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
                 )
         );
 
-        emitCompletionEvents(saved, previousColumnId);
+        emitCompletionEvents(saved, previousColumnId, previousCompletedAt);
 
         return toResponseDto(saved, requireProject(saved.getProjectId()).getCode());
     }
@@ -540,9 +550,14 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         }
     }
 
-    private void emitCompletionEvents(ProjectTask task, UUID previousColumnId) {
-        boolean wasCompleted = previousColumnId != null
-                && isTerminalColumn(previousColumnId);
+    private void rejectBlockedCompletion(ProjectTask task, BoardColumn column) {
+        if (Boolean.TRUE.equals(column.getIsTerminal()) && isBlocked(task)) {
+            throw new TaskBlockedException();
+        }
+    }
+
+    private void emitCompletionEvents(ProjectTask task, UUID previousColumnId, OffsetDateTime previousCompletedAt) {
+        boolean wasCompleted = previousCompletedAt != null;
         boolean isCompleted = task.getCompletedAt() != null;
 
         if (!wasCompleted && isCompleted) {

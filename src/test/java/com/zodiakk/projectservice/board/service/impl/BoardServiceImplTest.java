@@ -594,7 +594,7 @@ class BoardServiceImplTest {
         void shouldFailWhenColumnHasTasks() {
             BoardColumn column = column(COLUMN_ID, "TODO", 0, true, false);
             when(boardColumnRepository.findById(COLUMN_ID)).thenReturn(Optional.of(column));
-            when(projectTaskRepository.countByColumnIdAndArchivedAtIsNull(COLUMN_ID)).thenReturn(2L);
+            when(projectTaskRepository.countByColumnId(COLUMN_ID)).thenReturn(2L);
 
             assertThatThrownBy(() -> service.deleteColumn(COLUMN_ID))
                     .isInstanceOf(BoardColumnInUseException.class);
@@ -607,7 +607,7 @@ class BoardServiceImplTest {
         void shouldDeleteEmptyColumn() {
             BoardColumn column = column(COLUMN_ID, "TODO", 0, true, false);
             when(boardColumnRepository.findById(COLUMN_ID)).thenReturn(Optional.of(column));
-            when(projectTaskRepository.countByColumnIdAndArchivedAtIsNull(COLUMN_ID)).thenReturn(0L);
+            when(projectTaskRepository.countByColumnId(COLUMN_ID)).thenReturn(0L);
 
             service.deleteColumn(COLUMN_ID);
 

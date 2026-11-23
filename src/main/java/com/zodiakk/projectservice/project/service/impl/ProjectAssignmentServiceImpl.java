@@ -123,16 +123,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
             throw new EmployeeReferenceInactiveException(request.getEmployeeId());
         }
 
-        if (projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(
-                request.getProjectId(),
-                request.getEmployeeId()
-        )) {
-            throw new ProjectAssignmentAlreadyExistsException(
-                    request.getEmployeeId(),
-                    request.getProjectId()
-            );
-        }
-
+        requireNoOverlap(request.getProjectId(), request.getEmployeeId(), request.getStartDate(), request.getEndDate(), null);
         validateDates(request.getStartDate(), request.getEndDate());
         validateAllocation(request.getAllocationPercent());
 
@@ -176,6 +167,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
                 : assignment.getEndDate();
 
         validateDates(startDate, endDate);
+        requireNoOverlap(assignment.getProjectId(), assignment.getEmployeeId(), startDate, endDate, assignment.getId());
         validateAllocation(request.getAllocationPercent());
 
         projectAssignmentMapper.updateEntity(request, assignment);
@@ -250,6 +242,30 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
         }
 
         return role;
+    }
+
+    private void requireNoOverlap(
+            UUID projectId,
+            UUID employeeId,
+            LocalDate startDate,
+            LocalDate endDate,
+            UUID ignoredId
+    ) {
+        boolean overlaps = projectAssignmentRepository.findAllByEmployeeId(employeeId).stream()
+                .filter(other -> projectId.equals(other.getProjectId()))
+                .filter(other -> ignoredId == null || !ignoredId.equals(other.getId()))
+                .anyMatch(other -> rangesOverlap(startDate, endDate, other.getStartDate(), other.getEndDate()));
+        if (overlaps) {
+            throw new ProjectAssignmentAlreadyExistsException(employeeId, projectId);
+        }
+    }
+
+    private boolean rangesOverlap(LocalDate start, LocalDate end, LocalDate otherStart, LocalDate otherEnd) {
+        LocalDate left = start == null ? LocalDate.MIN : start;
+        LocalDate right = end == null ? LocalDate.MAX : end;
+        LocalDate otherLeft = otherStart == null ? LocalDate.MIN : otherStart;
+        LocalDate otherRight = otherEnd == null ? LocalDate.MAX : otherEnd;
+        return !left.isAfter(otherRight) && !otherLeft.isAfter(right);
     }
 
     private void validateDates(LocalDate startDate, LocalDate endDate) {

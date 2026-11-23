@@ -37,6 +37,8 @@ public interface ProjectTaskRepository extends JpaRepository<ProjectTask, UUID>,
 
     long countByColumnIdAndArchivedAtIsNull(UUID columnId);
 
+    long countByColumnId(UUID columnId);
+
     long countByTaskTypeId(UUID taskTypeId);
 
     @Query("""

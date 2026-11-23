@@ -19,7 +19,13 @@ public class ProjectSpecification {
             Root<ProjectAssignment> assignment = assignmentSubquery.from(ProjectAssignment.class);
 
             assignmentSubquery.select(assignment.get("projectId"))
-                    .where(criteriaBuilder.equal(assignment.get("employeeId"), employeeId));
+                    .where(
+                            criteriaBuilder.equal(assignment.get("employeeId"), employeeId),
+                            criteriaBuilder.or(
+                                    criteriaBuilder.isNull(assignment.get("endDate")),
+                                    criteriaBuilder.greaterThanOrEqualTo(assignment.get("endDate"), criteriaBuilder.currentDate())
+                            )
+                    );
 
             return criteriaBuilder.or(
                     criteriaBuilder.equal(root.get("projectManagerId"), employeeId),

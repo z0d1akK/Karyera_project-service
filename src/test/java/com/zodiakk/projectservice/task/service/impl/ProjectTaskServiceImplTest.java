@@ -632,7 +632,6 @@ class ProjectTaskServiceImplTest {
             task.setColumnId(COLUMN_ID);
             task.setCompletedAt(OffsetDateTime.parse("2024-03-01T00:00:00Z"));
             stubExisting(task);
-            stubColumn(column(COLUMN_ID, true));
             stubColumn(column(OTHER_COLUMN_ID, false));
 
             service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().columnId(OTHER_COLUMN_ID).build());
@@ -654,7 +653,6 @@ class ProjectTaskServiceImplTest {
             ProjectTask task = task(TASK_ID, "TASK");
             task.setCompletedAt(completedAt);
             stubExisting(task);
-            stubColumn(column(COLUMN_ID, true));
             stubColumn(column(OTHER_COLUMN_ID, true));
 
             service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().columnId(OTHER_COLUMN_ID).build());
@@ -952,6 +950,8 @@ class ProjectTaskServiceImplTest {
         @DisplayName("places a card between two neighbours")
         void shouldPlaceBetweenNeighbours() {
             ProjectTask task = movableTask(COLUMN_ID);
+            neighbour(BEFORE_ID, new BigDecimal("1024"));
+            neighbour(AFTER_ID, new BigDecimal("3072"));
             stubMove(task, column(COLUMN_ID, false));
 
             service.move(TASK_ID, moveRequest(COLUMN_ID, BEFORE_ID, AFTER_ID));
@@ -1055,13 +1055,7 @@ class ProjectTaskServiceImplTest {
 
             assertThat(task.getColumnId()).isEqualTo(OTHER_COLUMN_ID);
             assertThat(task.getCompletedAt()).isEqualTo(completedAt);
-            verify(outboxEventService).saveEvent(
-                    eq(TASK_ID),
-                    eq(EventConstants.AGGREGATE_PROJECT_TASK),
-                    eq(EventConstants.PROJECT_TASK_COMPLETED),
-                    eq(EventConstants.DEFAULT_EVENT_VERSION),
-                    any()
-            );
+            verify(outboxEventService, never()).saveEvent(any(), any(), any(), anyInt(), any());
         }
 
         @Test
@@ -1070,7 +1064,6 @@ class ProjectTaskServiceImplTest {
             ProjectTask task = movableTask(COLUMN_ID);
             task.setCompletedAt(OffsetDateTime.parse("2024-04-01T00:00:00Z"));
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
-            stubColumn(column(COLUMN_ID, true));
             stubColumn(column(OTHER_COLUMN_ID, false));
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project("PRJ")));
 
@@ -1108,13 +1101,7 @@ class ProjectTaskServiceImplTest {
 
             service.move(TASK_ID, moveRequest(COLUMN_ID, null, null));
 
-            verify(outboxEventService).saveEvent(
-                    eq(TASK_ID),
-                    eq(EventConstants.AGGREGATE_PROJECT_TASK),
-                    eq(EventConstants.PROJECT_TASK_REOPENED),
-                    eq(EventConstants.DEFAULT_EVENT_VERSION),
-                    any()
-            );
+            verify(outboxEventService, never()).saveEvent(any(), any(), any(), anyInt(), any());
         }
 
         @Test
@@ -1276,6 +1263,7 @@ class ProjectTaskServiceImplTest {
                 .columnId(COLUMN_ID)
                 .priority(TaskPriority.MEDIUM)
                 .boardPosition(BigDecimal.ONE)
+                .version(1L)
                 .build();
     }
 

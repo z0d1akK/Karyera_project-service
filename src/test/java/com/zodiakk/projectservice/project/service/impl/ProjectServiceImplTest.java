@@ -835,26 +835,20 @@ class ProjectServiceImplTest {
         }
 
         @Test
-        @DisplayName("allows a missing expected version")
-        void shouldAllowMissingExpectedVersion() {
+        @DisplayName("rejects a missing expected version")
+        void shouldRejectMissingExpectedVersion() {
             Project project = project(ProjectStatus.PLANNED);
             project.setVersion(5L);
-            ProjectResponseDto response = response();
 
             when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
-            when(projectRepository.save(project)).thenReturn(project);
-            stubResponse(project, response);
 
-            ProjectResponseDto result = projectService.changeStatus(
+            assertThatThrownBy(() -> projectService.changeStatus(
                     PROJECT_ID,
                     statusRequest(ProjectStatus.CANCELLED, null)
-            );
+            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
 
-            assertThat(result).isSameAs(response);
-            assertThat(project.getStatus()).isEqualTo(ProjectStatus.CANCELLED);
-            assertThat(projectEvent(EventConstants.PROJECT_STATUS_CHANGED))
-                    .containsEntry("previousStatus", ProjectStatus.PLANNED)
-                    .containsEntry("status", ProjectStatus.CANCELLED);
+            assertThat(project.getStatus()).isEqualTo(ProjectStatus.PLANNED);
+            verify(projectRepository, never()).save(any());
         }
 
         @Test

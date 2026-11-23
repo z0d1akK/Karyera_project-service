@@ -22,6 +22,7 @@ import com.zodiakk.projectservice.task.repository.TaskSkillRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -198,7 +199,7 @@ public class ProjectAccessService {
     private boolean isProjectParticipant(UUID projectId, UUID employeeId) {
         return projectRepository.findById(projectId)
                 .map(project -> manages(project, employeeId)
-                        || projectAssignmentRepository.existsByProjectIdAndEmployeeId(projectId, employeeId))
+                        || hasOpenAssignment(projectId, employeeId))
                 .orElse(false);
     }
 
@@ -231,9 +232,24 @@ public class ProjectAccessService {
                 .map(TaskAssignee::getAssignmentId)
                 .collect(Collectors.toSet());
 
+        LocalDate today = LocalDate.now();
         return projectAssignmentRepository.findAllById(assignmentIds).stream()
-                .map(ProjectAssignment::getEmployeeId)
-                .anyMatch(employeeId::equals);
+                .anyMatch(assignment -> employeeId.equals(assignment.getEmployeeId()) && openOn(assignment, today));
+    }
+
+    private boolean hasOpenAssignment(UUID projectId, UUID employeeId) {
+        List<ProjectAssignment> active = projectAssignmentRepository.findActiveOnDate(employeeId, LocalDate.now());
+        if (active == null) {
+            return false;
+        }
+        return active.stream().anyMatch(assignment -> projectId.equals(assignment.getProjectId()));
+    }
+
+    private boolean openOn(ProjectAssignment assignment, LocalDate today) {
+        if (assignment.getStartDate() != null && assignment.getStartDate().isAfter(today)) {
+            return false;
+        }
+        return assignment.getEndDate() == null || !assignment.getEndDate().isBefore(today);
     }
 
     private Optional<ProjectTask> findTask(UUID taskId) {

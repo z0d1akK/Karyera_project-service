@@ -299,7 +299,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private void verifyVersion(Long expectedVersion, Long actualVersion) {
-        if (expectedVersion != null && !expectedVersion.equals(actualVersion)) {
+        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
             throw new ObjectOptimisticLockingFailureException(Project.class, expectedVersion);
         }
     }

@@ -404,8 +404,9 @@ class ProjectAssignmentServiceImplTest {
             stubProjectExists();
             when(projectRoleRepository.findById(ROLE_ID)).thenReturn(Optional.of(role(ROLE_ID, "Developer", true)));
             when(employeeDirectoryService.requireById(EMPLOYEE_ID)).thenReturn(employee(EMPLOYEE_ID, "Ada", true));
-            when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
-                    .thenReturn(true);
+            when(projectAssignmentRepository.findAllByEmployeeId(EMPLOYEE_ID)).thenReturn(List.of(
+                    ProjectAssignment.builder().id(UUID.randomUUID()).projectId(PROJECT_ID).employeeId(EMPLOYEE_ID).startDate(START).build()
+            ));
 
             assertThatThrownBy(() -> projectAssignmentService.create(PROJECT_ID, request))
                     .isInstanceOf(ProjectAssignmentAlreadyExistsException.class)
@@ -859,8 +860,7 @@ class ProjectAssignmentServiceImplTest {
     }
 
     private void stubNoOpenAssignment() {
-        when(projectAssignmentRepository.existsByProjectIdAndEmployeeIdAndEndDateIsNull(PROJECT_ID, EMPLOYEE_ID))
-                .thenReturn(false);
+        when(projectAssignmentRepository.findAllByEmployeeId(EMPLOYEE_ID)).thenReturn(List.of());
     }
 
     private void stubCreatePreconditions() {

@@ -220,7 +220,7 @@ public class BoardServiceImpl implements BoardService {
     public void deleteColumn(UUID id) {
         BoardColumn column = findColumn(id);
 
-        long taskCount = projectTaskRepository.countByColumnIdAndArchivedAtIsNull(column.getId());
+        long taskCount = projectTaskRepository.countByColumnId(column.getId());
 
         if (taskCount > 0) {
             throw new BoardColumnInUseException(column.getId());

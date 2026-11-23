@@ -148,10 +148,11 @@ class TaskApiIntegrationTest extends AbstractIntegrationTest {
         JsonNode children = submit(get("/api/v1/tasks/{id}/children", idOf(epic)), null, 200);
         assertThat(children).hasSize(1);
 
+        JsonNode storyBeforeMove = submit(get("/api/v1/tasks/{id}", storyId), null, 200);
         submit(patch("/api/v1/tasks/{id}/board-position", storyId),
                 TaskBoardPositionUpdateRequestDto.builder()
                         .targetColumnId(doingColumnId)
-                        .expectedVersion(versionOf(story))
+                        .expectedVersion(versionOf(storyBeforeMove))
                         .build(),
                 200);
         JsonNode currentStory = submit(get("/api/v1/tasks/{id}", storyId), null, 200);

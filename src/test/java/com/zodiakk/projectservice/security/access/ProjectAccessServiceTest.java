@@ -47,6 +47,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -254,7 +255,7 @@ class ProjectAccessServiceTest {
             stubProject(EMPLOYEE_ID, null);
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isTrue();
-            verify(projectAssignmentRepository, never()).existsByProjectIdAndEmployeeId(any(), any());
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
@@ -265,7 +266,7 @@ class ProjectAccessServiceTest {
             stubProject(OTHER_EMPLOYEE_ID, EMPLOYEE_ID);
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isTrue();
-            verify(projectAssignmentRepository, never()).existsByProjectIdAndEmployeeId(any(), any());
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
@@ -274,7 +275,9 @@ class ProjectAccessServiceTest {
             authenticate(EMPLOYEE_ROLE);
             stubCurrentEmployee(EMPLOYEE_ID);
             stubProject(OTHER_EMPLOYEE_ID, null);
-            when(projectAssignmentRepository.existsByProjectIdAndEmployeeId(PROJECT_ID, EMPLOYEE_ID)).thenReturn(true);
+            when(projectAssignmentRepository.findActiveOnDate(eq(EMPLOYEE_ID), any())).thenReturn(List.of(
+                    ProjectAssignment.builder().projectId(PROJECT_ID).employeeId(EMPLOYEE_ID).build()
+            ));
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isTrue();
         }
@@ -287,7 +290,7 @@ class ProjectAccessServiceTest {
             stubProject(null, null);
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
-            verify(projectAssignmentRepository).existsByProjectIdAndEmployeeId(PROJECT_ID, EMPLOYEE_ID);
+            verify(projectAssignmentRepository).findActiveOnDate(eq(EMPLOYEE_ID), any());
         }
 
         @Test
@@ -298,7 +301,7 @@ class ProjectAccessServiceTest {
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
-            verify(projectAssignmentRepository, never()).existsByProjectIdAndEmployeeId(any(), any());
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
@@ -413,7 +416,7 @@ class ProjectAccessServiceTest {
             stubProject(OTHER_EMPLOYEE_ID, null);
 
             assertThat(projectAccessService.canEditProject(PROJECT_ID)).isFalse();
-            verify(projectAssignmentRepository, never()).existsByProjectIdAndEmployeeId(any(), any());
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
@@ -660,7 +663,7 @@ class ProjectAccessServiceTest {
             stubCurrentEmployee(EMPLOYEE_ID);
             stubTask();
             stubProject(OTHER_EMPLOYEE_ID, null);
-            when(projectAssignmentRepository.existsByProjectIdAndEmployeeId(PROJECT_ID, EMPLOYEE_ID)).thenReturn(false);
+            when(projectAssignmentRepository.findActiveOnDate(eq(EMPLOYEE_ID), any())).thenReturn(List.of());
             stubMatchingAssignees();
 
             assertThat(projectAccessService.canViewTask(TASK_ID)).isTrue();

@@ -232,7 +232,7 @@ public class InternalProjectServiceImpl implements InternalProjectService {
             LocalDate periodStart,
             LocalDate periodEnd
     ) {
-        LocalDate end = periodEnd != null ? periodEnd : LocalDate.now();
+        LocalDate end = periodEnd != null ? periodEnd : LocalDate.now(ZoneOffset.UTC);
         LocalDate start = periodStart != null ? periodStart : MIN_DATE;
 
         if (end.isBefore(start)) {
