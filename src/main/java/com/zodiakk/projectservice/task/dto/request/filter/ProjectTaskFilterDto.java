@@ -50,4 +50,7 @@ public class ProjectTaskFilterDto {
 
     @Schema(description = "Active assignment identifier")
     private UUID assigneeAssignmentId;
+
+    @Schema(description = "Employee assigned to the task")
+    private UUID assigneeEmployeeId;
 }

@@ -366,7 +366,7 @@ class InternalProjectServiceImplTest {
             TaskStatisticsResponseDto response = service.getTaskStatistics(EMPLOYEE_ID, null, null);
 
             assertThat(response.periodStart()).isEqualTo(LocalDate.of(1970, 1, 1));
-            assertThat(response.periodEnd()).isEqualTo(LocalDate.now());
+            assertThat(response.periodEnd()).isEqualTo(LocalDate.now(ZoneOffset.UTC));
             assertThat(response.completedTasks()).isZero();
             assertThat(response.projectsParticipated()).isZero();
             assertThat(response.completedByType()).isEmpty();

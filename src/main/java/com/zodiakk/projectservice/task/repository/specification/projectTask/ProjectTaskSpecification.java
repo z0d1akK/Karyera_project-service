@@ -81,6 +81,21 @@ public class ProjectTaskSpecification {
                 predicates.add(root.get("id").in(subquery));
             }
 
+            if (filter.getAssigneeEmployeeId() != null) {
+                Subquery<UUID> subquery = query.subquery(UUID.class);
+                Root<com.zodiakk.projectservice.task.entity.TaskAssignee> assignee = subquery.from(com.zodiakk.projectservice.task.entity.TaskAssignee.class);
+                Root<com.zodiakk.projectservice.project.entity.ProjectAssignment> assignment = subquery.from(
+                        com.zodiakk.projectservice.project.entity.ProjectAssignment.class
+                );
+                subquery.select(assignee.get("taskId"))
+                        .where(
+                                criteriaBuilder.equal(assignee.get("assignmentId"), assignment.get("id")),
+                                criteriaBuilder.equal(assignment.get("employeeId"), filter.getAssigneeEmployeeId()),
+                                criteriaBuilder.isNull(assignee.get("unassignedAt"))
+                        );
+                predicates.add(root.get("id").in(subquery));
+            }
+
             return criteriaBuilder.and(predicates.toArray(new Predicate[0]));
         };
     }

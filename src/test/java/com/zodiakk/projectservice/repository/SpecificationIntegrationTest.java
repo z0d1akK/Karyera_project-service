@@ -131,6 +131,7 @@ class SpecificationIntegrationTest extends AbstractIntegrationTest {
                 .dueDateTo(LocalDate.of(2026, 12, 31))
                 .search("kickoff")
                 .assigneeAssignmentId(UUID.randomUUID())
+                .assigneeEmployeeId(UUID.randomUUID())
                 .build()))).isEmpty();
     }
 
