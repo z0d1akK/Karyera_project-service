@@ -22,7 +22,22 @@ public interface ProjectTaskRepository extends JpaRepository<ProjectTask, UUID>,
 
     long countByParentTaskId(UUID parentTaskId);
 
-    long countByParentTaskIdAndCompletedAtIsNotNull(UUID parentTaskId);
+    @Query("""
+            SELECT t.parentTaskId, COUNT(t.id)
+            FROM ProjectTask t
+            WHERE t.parentTaskId IN :parentIds
+            GROUP BY t.parentTaskId
+            """)
+    List<Object[]> countChildrenGroupedByParentId(@Param("parentIds") Collection<UUID> parentIds);
+
+    @Query("""
+            SELECT t.parentTaskId, COUNT(t.id)
+            FROM ProjectTask t
+            WHERE t.parentTaskId IN :parentIds
+              AND t.completedAt IS NOT NULL
+            GROUP BY t.parentTaskId
+            """)
+    List<Object[]> countCompletedChildrenGroupedByParentId(@Param("parentIds") Collection<UUID> parentIds);
 
     long countByProjectIdAndArchivedAtIsNull(UUID projectId);
 

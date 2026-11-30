@@ -10,8 +10,6 @@ import java.util.*;
 @Repository
 public interface ProjectBoardRepository extends JpaRepository<ProjectBoard, UUID>, JpaSpecificationExecutor<ProjectBoard> {
 
-    List<ProjectBoard> findAllByProjectIdOrderByCreatedAtAsc(UUID projectId);
-
     Optional<ProjectBoard> findFirstByProjectIdOrderByCreatedAtAsc(UUID projectId);
 
     boolean existsByProjectId(UUID projectId);

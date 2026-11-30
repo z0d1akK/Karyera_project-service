@@ -1,5 +1,7 @@
 package com.zodiakk.projectservice.project.service.impl;
 
+import java.util.HashMap;
+
 import com.zodiakk.projectservice.common.cache.CacheNames;
 import com.zodiakk.projectservice.common.constants.EventConstants;
 import com.zodiakk.projectservice.common.dto.EmployeeReferenceDto;
@@ -25,7 +27,9 @@ import com.zodiakk.projectservice.project.repository.specification.project.Proje
 import com.zodiakk.projectservice.project.service.ProjectService;
 import com.zodiakk.projectservice.security.access.ProjectAccessService;
 import com.zodiakk.projectservice.task.repository.ProjectTaskRepository;
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -34,6 +38,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -72,6 +78,13 @@ public class ProjectServiceImpl implements ProjectService {
 
     private final ProjectAccessService projectAccessService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("isAuthenticated()")
     public Page<ProjectResponseDto> findAll(ProjectFilterDto filter, PageRequestDto pageRequest) {
@@ -109,35 +122,39 @@ public class ProjectServiceImpl implements ProjectService {
 
     @Override
     @PreAuthorize("@projectAccess.canCreateProject()")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.PROJECTS, allEntries = true)
     public ProjectResponseDto create(ProjectCreateRequestDto request) {
         validateCodeUniqueness(request.getCode());
         validateDates(request.getStartDate(), request.getEndDate());
         validateManagers(request.getProjectManagerId(), request.getDeliveryManagerId());
 
-        Project project = projectMapper.toEntity(request);
-        project.setStatus(ProjectStatus.PLANNED);
+        Project saved = WriteTransactions.execute(transactionManager, () -> {
+            Project project = projectMapper.toEntity(request);
+            project.setStatus(ProjectStatus.PLANNED);
 
-        Project saved = projectRepository.save(project);
+            Project persisted = projectRepository.save(project);
 
-        outboxEventService.saveEvent(
-                saved.getId(),
-                EventConstants.AGGREGATE_PROJECT,
-                EventConstants.PROJECT_CREATED,
-                EventConstants.DEFAULT_EVENT_VERSION,
-                projectPayload(saved)
-        );
+            outboxEventService.saveEvent(
+                    persisted.getId(),
+                    EventConstants.AGGREGATE_PROJECT,
+                    EventConstants.PROJECT_CREATED,
+                    EventConstants.DEFAULT_EVENT_VERSION,
+                    projectPayload(persisted)
+            );
 
+            return persisted;
+        });
         return toResponseDto(saved, resolveEmployees(List.of(saved)));
     }
 
     @Override
     @PreAuthorize("@projectAccess.canEditProject(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.PROJECTS, allEntries = true)
     public ProjectResponseDto update(UUID id, ProjectUpdateRequestDto request) {
         Project project = findById(id);
+        verifyVersion(request.getExpectedVersion(), project.getVersion());
         ProjectStatus previousStatus = project.getStatus();
 
         if (request.getCode() != null
@@ -152,56 +169,71 @@ public class ProjectServiceImpl implements ProjectService {
         validateDates(startDate, endDate);
         validateManagers(request.getProjectManagerId(), request.getDeliveryManagerId());
 
-        projectMapper.updateEntity(request, project);
+        Project saved = WriteTransactions.execute(transactionManager, () -> {
+            projectMapper.updateEntity(request, project);
 
-        Project saved = projectRepository.save(project);
+            Project persisted = projectRepository.save(project);
 
-        if (request.getStatus() != null && request.getStatus() != previousStatus) {
-            validateTransition(previousStatus, request.getStatus());
+            if (request.getStatus() != null && request.getStatus() != previousStatus) {
+                validateTransition(previousStatus, request.getStatus());
 
-            outboxEventService.saveEvent(
-                    saved.getId(),
-                    EventConstants.AGGREGATE_PROJECT,
-                    EventConstants.PROJECT_STATUS_CHANGED,
-                    EventConstants.DEFAULT_EVENT_VERSION,
-                    statusPayload(saved, previousStatus)
-            );
-        }
+                outboxEventService.saveEvent(
+                        persisted.getId(),
+                        EventConstants.AGGREGATE_PROJECT,
+                        EventConstants.PROJECT_STATUS_CHANGED,
+                        EventConstants.DEFAULT_EVENT_VERSION,
+                        statusPayload(persisted, previousStatus)
+                );
+            }
 
+            return persisted;
+        });
         return toResponseDto(saved, resolveEmployees(List.of(saved)));
     }
 
     @Override
     @PreAuthorize("@projectAccess.canEditProject(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.PROJECTS, allEntries = true)
     public ProjectResponseDto changeStatus(UUID id, ProjectStatusUpdateRequestDto request) {
-        Project project = projectRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new ProjectNotFoundException(id));
+        Project current = findById(id);
 
-        verifyVersion(request.getExpectedVersion(), project.getVersion());
+        verifyVersion(request.getExpectedVersion(), current.getVersion());
 
-        ProjectStatus previousStatus = project.getStatus();
-
-        if (previousStatus != request.getStatus()) {
-            validateTransition(previousStatus, request.getStatus());
-
-            project.setStatus(request.getStatus());
-
-            Project saved = projectRepository.save(project);
-
-            outboxEventService.saveEvent(
-                    saved.getId(),
-                    EventConstants.AGGREGATE_PROJECT,
-                    EventConstants.PROJECT_STATUS_CHANGED,
-                    EventConstants.DEFAULT_EVENT_VERSION,
-                    statusPayload(saved, previousStatus)
-            );
-
-            return toResponseDto(saved, resolveEmployees(List.of(saved)));
+        if (current.getStatus() != request.getStatus()) {
+            validateTransition(current.getStatus(), request.getStatus());
         }
 
-        return toResponseDto(project, resolveEmployees(List.of(project)));
+        Map<UUID, EmployeeReferenceDto> employees = resolveEmployees(List.of(current));
+
+        return WriteTransactions.execute(transactionManager, () -> {
+            Project project = projectRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> new ProjectNotFoundException(id));
+
+            verifyVersion(request.getExpectedVersion(), project.getVersion());
+
+            ProjectStatus previousStatus = project.getStatus();
+
+            if (previousStatus != request.getStatus()) {
+                validateTransition(previousStatus, request.getStatus());
+
+                project.setStatus(request.getStatus());
+
+                Project saved = projectRepository.save(project);
+
+                outboxEventService.saveEvent(
+                        saved.getId(),
+                        EventConstants.AGGREGATE_PROJECT,
+                        EventConstants.PROJECT_STATUS_CHANGED,
+                        EventConstants.DEFAULT_EVENT_VERSION,
+                        statusPayload(saved, previousStatus)
+                );
+
+                return toResponseDto(saved, employees);
+            }
+
+            return toResponseDto(project, employees);
+        });
     }
 
     private Project findById(UUID id) {
@@ -258,7 +290,7 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private Map<UUID, Long> countByProject(List<Object[]> rows) {
-        Map<UUID, Long> counts = new java.util.HashMap<>();
+        Map<UUID, Long> counts = new HashMap<>();
         for (Object[] row : rows) {
             counts.put((UUID) row[0], (Long) row[1]);
         }
@@ -299,7 +331,10 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     private void verifyVersion(Long expectedVersion, Long actualVersion) {
-        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(actualVersion)) {
             throw new ObjectOptimisticLockingFailureException(Project.class, expectedVersion);
         }
     }

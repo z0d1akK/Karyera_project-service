@@ -1,6 +1,7 @@
 package com.zodiakk.projectservice.task.service.impl;
 
 import com.zodiakk.projectservice.common.constants.EventConstants;
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.outbox.service.OutboxEventService;
 import com.zodiakk.projectservice.project.entity.ProjectAssignment;
@@ -18,9 +19,12 @@ import com.zodiakk.projectservice.task.repository.TaskAssigneeRepository;
 import com.zodiakk.projectservice.task.service.TaskActivityService;
 import com.zodiakk.projectservice.task.service.TaskAssigneeService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -50,6 +54,13 @@ public class TaskAssigneeServiceImpl implements TaskAssigneeService {
 
     private final EmployeeDirectoryService employeeDirectoryService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("@projectAccess.canViewTask(#taskId)")
     public List<TaskAssigneeResponseDto> findAll(UUID taskId) {
@@ -62,8 +73,18 @@ public class TaskAssigneeServiceImpl implements TaskAssigneeService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#taskId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<TaskAssigneeResponseDto> replace(UUID taskId, TaskAssigneesUpdateRequestDto request) {
+        UUID actorEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
+
+        return WriteTransactions.execute(transactionManager, () -> replaceLocked(taskId, request, actorEmployeeId));
+    }
+
+    private List<TaskAssigneeResponseDto> replaceLocked(
+            UUID taskId,
+            TaskAssigneesUpdateRequestDto request,
+            UUID actorEmployeeId
+    ) {
         ProjectTask task = projectTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ProjectTaskNotFoundException(taskId));
 
@@ -113,7 +134,7 @@ public class TaskAssigneeServiceImpl implements TaskAssigneeService {
 
         taskActivityService.record(
                 taskId,
-                employeeDirectoryService.getCurrentEmployee().getEmployeeId(),
+                actorEmployeeId,
                 ACTION_ASSIGNEES_CHANGED,
                 Map.of("assignmentIds", List.copyOf(requestedIds))
         );
@@ -152,7 +173,10 @@ public class TaskAssigneeServiceImpl implements TaskAssigneeService {
     }
 
     private void verifyVersion(Long expectedVersion, Long actualVersion) {
-        if (expectedVersion != null && !expectedVersion.equals(actualVersion)) {
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(actualVersion)) {
             throw new ObjectOptimisticLockingFailureException(ProjectTask.class, expectedVersion);
         }
     }

@@ -16,8 +16,6 @@ public final class ValidationMessages {
 
     public static final String AUTHOR_EMPLOYEE_ID_REQUIRED = "Идентификатор автора обязателен для заполнения";
 
-    public static final String BOARD_ID_REQUIRED = "Идентификатор доски обязателен для заполнения";
-
     public static final String CODE_REQUIRED = "Код обязателен для заполнения";
 
     public static final String CODE_SIZE = "Код должен содержать не более {max} символов";

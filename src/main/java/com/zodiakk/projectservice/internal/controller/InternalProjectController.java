@@ -1,5 +1,8 @@
 package com.zodiakk.projectservice.internal.controller;
 
+import java.util.List;
+import java.util.Map;
+
 import com.zodiakk.projectservice.internal.dto.ProjectHistoryResponseDto;
 import com.zodiakk.projectservice.internal.dto.MemberEligibilityResponseDto;
 import com.zodiakk.projectservice.internal.dto.TaskCompletionEvidenceResponseDto;
@@ -78,11 +81,11 @@ public class InternalProjectController {
 
     @GetMapping("/projects/{projectId}/manages")
     @Operation(summary = "Whether the employee is the project or delivery manager")
-    public ResponseEntity<java.util.Map<String, Boolean>> manages(
+    public ResponseEntity<Map<String, Boolean>> manages(
             @PathVariable UUID projectId,
             @RequestParam UUID employeeId
     ) {
-        return ResponseEntity.ok(java.util.Map.of(
+        return ResponseEntity.ok(Map.of(
                 "manages",
                 internalProjectService.managesProject(projectId, employeeId)
         ));
@@ -90,8 +93,8 @@ public class InternalProjectController {
 
     @GetMapping("/projects/{projectId}/member-ids")
     @Operation(summary = "List employee identifiers assigned to a project")
-    public ResponseEntity<java.util.Map<String, java.util.List<UUID>>> memberIds(@PathVariable UUID projectId) {
-        return ResponseEntity.ok(java.util.Map.of("employeeIds", internalProjectService.memberIds(projectId)));
+    public ResponseEntity<Map<String, List<UUID>>> memberIds(@PathVariable UUID projectId) {
+        return ResponseEntity.ok(Map.of("employeeIds", internalProjectService.memberIds(projectId)));
     }
 
     @GetMapping("/projects/{projectId}/members/{employeeId}/eligibility")

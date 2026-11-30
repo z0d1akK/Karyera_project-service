@@ -48,4 +48,7 @@ public class ProjectTaskUpdateRequestDto {
 
     @Schema(description = "Due date")
     private LocalDate dueDate;
+
+    @Schema(description = "Expected task version for optimistic locking")
+    private Long expectedVersion;
 }

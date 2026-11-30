@@ -56,7 +56,7 @@ public class EmployeeDirectoryService {
     public Optional<UUID> findCurrentEmployeeId() {
         try {
             return Optional.of(getCurrentEmployee().getEmployeeId());
-        } catch (EmployeeReferenceNotFoundException | EmployeeServiceUnavailableException ex) {
+        } catch (EmployeeReferenceNotFoundException ex) {
             return Optional.empty();
         }
     }

@@ -1,5 +1,6 @@
 package com.zodiakk.projectservice.task.service.impl;
 
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.task.dto.request.create.TaskSkillCreateRequestDto;
 import com.zodiakk.projectservice.task.dto.response.TaskSkillResponseDto;
@@ -13,8 +14,11 @@ import com.zodiakk.projectservice.task.repository.TaskSkillRepository;
 import com.zodiakk.projectservice.task.service.TaskActivityService;
 import com.zodiakk.projectservice.task.service.TaskSkillService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -40,6 +44,13 @@ public class TaskSkillServiceImpl implements TaskSkillService {
 
     private final EmployeeDirectoryService employeeDirectoryService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("@projectAccess.canViewTask(#taskId)")
     public List<TaskSkillResponseDto> findAll(UUID taskId) {
@@ -55,7 +66,7 @@ public class TaskSkillServiceImpl implements TaskSkillService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#taskId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TaskSkillResponseDto create(UUID taskId, TaskSkillCreateRequestDto request) {
         if (!projectTaskRepository.existsById(taskId)) {
             throw new ProjectTaskNotFoundException(taskId);
@@ -65,37 +76,49 @@ public class TaskSkillServiceImpl implements TaskSkillService {
             throw new TaskSkillAlreadyExistsException(request.getSkillId());
         }
 
-        TaskSkill skill = TaskSkill.builder()
-                .taskId(taskId)
-                .skillId(request.getSkillId())
-                .build();
+        UUID actorEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
 
-        TaskSkill saved = taskSkillRepository.save(skill);
+        return WriteTransactions.execute(transactionManager, () -> {
+            TaskSkill skill = TaskSkill.builder()
+                    .taskId(taskId)
+                    .skillId(request.getSkillId())
+                    .build();
 
-        taskActivityService.record(
-                taskId,
-                employeeDirectoryService.getCurrentEmployee().getEmployeeId(),
-                ACTION_ADDED,
-                Map.of("skillId", saved.getSkillId())
-        );
+            TaskSkill saved = taskSkillRepository.save(skill);
 
-        return taskSkillMapper.toResponseDto(saved);
+            taskActivityService.record(
+                    taskId,
+                    actorEmployeeId,
+                    ACTION_ADDED,
+                    Map.of("skillId", saved.getSkillId())
+            );
+
+            return taskSkillMapper.toResponseDto(saved);
+        });
     }
 
     @Override
     @PreAuthorize("@projectAccess.canEditTaskSkill(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void delete(UUID id) {
-        TaskSkill skill = taskSkillRepository.findById(id)
+        TaskSkill existing = taskSkillRepository.findById(id)
                 .orElseThrow(() -> new TaskSkillNotFoundException(id));
 
-        taskSkillRepository.delete(skill);
+        UUID actorEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
 
-        taskActivityService.record(
-                skill.getTaskId(),
-                employeeDirectoryService.getCurrentEmployee().getEmployeeId(),
-                ACTION_REMOVED,
-                Map.of("skillId", skill.getSkillId())
-        );
+        WriteTransactions.execute(transactionManager, () -> {
+            TaskSkill skill = taskSkillRepository.findById(existing.getId())
+                    .orElseThrow(() -> new TaskSkillNotFoundException(id));
+
+            taskSkillRepository.delete(skill);
+
+            taskActivityService.record(
+                    skill.getTaskId(),
+                    actorEmployeeId,
+                    ACTION_REMOVED,
+                    Map.of("skillId", skill.getSkillId())
+            );
+            return null;
+        });
     }
 }

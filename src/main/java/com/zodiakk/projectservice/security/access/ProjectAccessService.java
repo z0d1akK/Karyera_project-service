@@ -4,10 +4,10 @@ import com.zodiakk.projectservice.board.repository.BoardColumnRepository;
 import com.zodiakk.projectservice.board.repository.ProjectBoardRepository;
 import com.zodiakk.projectservice.common.constants.SecurityConstants;
 import com.zodiakk.projectservice.integration.exception.EmployeeReferenceNotFoundException;
-import com.zodiakk.projectservice.integration.exception.EmployeeServiceUnavailableException;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.project.entity.Project;
 import com.zodiakk.projectservice.project.entity.ProjectAssignment;
+import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
 import com.zodiakk.projectservice.project.repository.ProjectAssignmentRepository;
 import com.zodiakk.projectservice.project.repository.ProjectLinkRepository;
 import com.zodiakk.projectservice.project.repository.ProjectMilestoneRepository;
@@ -86,7 +86,13 @@ public class ProjectAccessService {
     }
 
     public boolean canViewProject(UUID projectId) {
-        if (canViewAllProjects()) {
+        boolean viewAll = canViewAllProjects();
+
+        if (projectId == null || !projectRepository.existsById(projectId)) {
+            throw new ProjectNotFoundException(projectId);
+        }
+
+        if (viewAll) {
             return true;
         }
 
@@ -259,7 +265,7 @@ public class ProjectAccessService {
     private Optional<UUID> currentEmployeeId() {
         try {
             return employeeDirectoryService.findCurrentEmployeeId();
-        } catch (EmployeeReferenceNotFoundException | EmployeeServiceUnavailableException ex) {
+        } catch (EmployeeReferenceNotFoundException ex) {
             return Optional.empty();
         }
     }

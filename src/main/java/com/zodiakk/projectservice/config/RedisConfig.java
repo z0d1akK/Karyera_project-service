@@ -1,5 +1,9 @@
 package com.zodiakk.projectservice.config;
 
+import java.time.temporal.Temporal;
+import java.util.Collection;
+import java.util.UUID;
+
 import com.zodiakk.projectservice.common.cache.CacheNames;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.Cache;
@@ -36,7 +40,13 @@ public class RedisConfig implements CachingConfigurer {
 
         PolymorphicTypeValidator typeValidator =
                 BasicPolymorphicTypeValidator.builder()
-                        .allowIfBaseType(Object.class)
+                        .allowIfSubType("com.zodiakk.projectservice.")
+                        .allowIfSubType(Collection.class)
+                        .allowIfSubType(Map.class)
+                        .allowIfSubType(Number.class)
+                        .allowIfSubType(UUID.class)
+                        .allowIfSubType(Temporal.class)
+                        .allowIfSubType(Enum.class)
                         .build();
 
         GenericJacksonJsonRedisSerializer serializer =

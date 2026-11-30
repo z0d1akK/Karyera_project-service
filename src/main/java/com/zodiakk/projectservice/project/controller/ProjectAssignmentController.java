@@ -50,6 +50,8 @@ public class ProjectAssignmentController {
             content = @Content(schema = @Schema(implementation = ProjectAssignmentResponseDto.class)))
     @ApiResponse(responseCode = "404", description = "Assignment not found",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "Assignment has already ended",
+            content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<ProjectAssignmentResponseDto> update(
             @Parameter(description = "Assignment identifier", required = true) @PathVariable UUID id,
             @Valid @RequestBody ProjectAssignmentUpdateRequestDto request

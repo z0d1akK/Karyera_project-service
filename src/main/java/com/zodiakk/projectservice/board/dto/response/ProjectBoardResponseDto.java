@@ -25,6 +25,9 @@ public class ProjectBoardResponseDto {
     @Schema(description = "Name")
     private String name;
 
+    @Schema(description = "Project optimistic lock version")
+    private Long version;
+
     @Schema(description = "Board columns ordered by position")
     private List<BoardColumnResponseDto> columns;
 }

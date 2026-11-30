@@ -48,15 +48,20 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -111,6 +116,13 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
     private final EmployeeDirectoryService employeeDirectoryService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("@projectAccess.canViewProject(#projectId)")
     public Page<ProjectTaskResponseDto> findAll(
@@ -135,7 +147,9 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
                 .map(Project::getCode)
                 .orElse("");
 
-        return page.map(task -> toResponseDto(task, projectCode));
+        TaskResponseLookups lookups = loadLookups(page.getContent());
+
+        return page.map(task -> toResponseDto(task, projectCode, lookups));
     }
 
     @Override
@@ -149,62 +163,75 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditProject(#projectId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectTaskResponseDto create(UUID projectId, ProjectTaskCreateRequestDto request) {
         request.setProjectId(projectId);
-
-        Project project = projectRepository.findByIdForUpdate(projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
-
-        TaskType taskType = requireActiveTaskType(request.getTaskTypeId());
-        BoardColumn column = requireColumn(projectId, request.getColumnId());
-
-        if (request.getParentTaskId() != null) {
-            validateParent(projectId, taskType, request.getParentTaskId(), null);
-        }
-
         UUID reporterEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
 
-        Long nextTaskNumber = projectTaskRepository.findMaxTaskNumber(projectId) + 1;
-        BigDecimal position = nextPosition(column.getId());
+        return WriteTransactions.execute(transactionManager, () -> {
+            Project project = projectRepository.findByIdForUpdate(projectId)
+                    .orElseThrow(() -> new ProjectNotFoundException(projectId));
 
-        ProjectTask task = projectTaskMapper.toEntity(request);
-        task.setTaskNumber(nextTaskNumber);
-        task.setBoardPosition(position);
-        task.setReporterEmployeeId(reporterEmployeeId);
-        task.setCompletedAt(Boolean.TRUE.equals(column.getIsTerminal()) ? now() : null);
+            TaskType taskType = requireActiveTaskType(request.getTaskTypeId());
+            BoardColumn column = requireColumn(projectId, request.getColumnId());
 
-        ProjectTask saved = projectTaskRepository.save(task);
+            if (request.getParentTaskId() != null) {
+                validateParent(projectId, taskType, request.getParentTaskId(), null);
+            }
 
-        taskActivityService.record(
-                saved.getId(),
-                reporterEmployeeId,
-                ACTION_CREATED,
-                payload(
-                        "title", saved.getTitle(),
-                        "taskTypeId", saved.getTaskTypeId(),
-                        "columnId", saved.getColumnId(),
-                        "parentTaskId", saved.getParentTaskId()
-                )
-        );
+            Long nextTaskNumber = projectTaskRepository.findMaxTaskNumber(projectId) + 1;
+            BigDecimal position = nextPosition(column.getId());
 
-        if (saved.getCompletedAt() != null) {
-            saveCompletedEvent(saved, null);
-        }
+            ProjectTask task = projectTaskMapper.toEntity(request);
+            task.setTaskNumber(nextTaskNumber);
+            task.setBoardPosition(position);
+            task.setReporterEmployeeId(reporterEmployeeId);
+            task.setCompletedAt(Boolean.TRUE.equals(column.getIsTerminal()) ? now() : null);
 
-        return toResponseDto(saved, project.getCode());
+            ProjectTask saved = projectTaskRepository.save(task);
+
+            taskActivityService.record(
+                    saved.getId(),
+                    reporterEmployeeId,
+                    ACTION_CREATED,
+                    payload(
+                            "title", saved.getTitle(),
+                            "taskTypeId", saved.getTaskTypeId(),
+                            "columnId", saved.getColumnId(),
+                            "parentTaskId", saved.getParentTaskId()
+                    )
+            );
+
+            if (saved.getCompletedAt() != null) {
+                saveCompletedEvent(saved, null);
+            }
+
+            return toResponseDto(saved, project.getCode());
+        });
     }
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectTaskResponseDto update(UUID id, ProjectTaskUpdateRequestDto request) {
+        UUID actorEmployeeId = currentEmployeeId();
+
+        return WriteTransactions.execute(transactionManager, () -> updateLocked(id, request, actorEmployeeId));
+    }
+
+    private ProjectTaskResponseDto updateLocked(
+            UUID id,
+            ProjectTaskUpdateRequestDto request,
+            UUID actorEmployeeId
+    ) {
         ProjectTask task = projectTaskRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProjectTaskNotFoundException(id));
 
         if (task.getArchivedAt() != null) {
             throw new TaskArchivedException(id);
         }
+
+        requireExpectedVersion(request.getExpectedVersion(), task);
 
         Project project = requireProject(task.getProjectId());
 
@@ -256,7 +283,6 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         ProjectTask saved = projectTaskRepository.save(task);
 
         if (!changes.isEmpty()) {
-            UUID actorEmployeeId = currentEmployeeId();
             taskActivityService.record(saved.getId(), actorEmployeeId, ACTION_UPDATED, changes);
         }
 
@@ -285,8 +311,17 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void archive(UUID id) {
+        UUID actorEmployeeId = currentEmployeeId();
+
+        WriteTransactions.execute(transactionManager, () -> {
+            archiveLocked(id, actorEmployeeId);
+            return null;
+        });
+    }
+
+    private void archiveLocked(UUID id, UUID actorEmployeeId) {
         ProjectTask task = projectTaskRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProjectTaskNotFoundException(id));
 
@@ -303,7 +338,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
         taskActivityService.record(
                 saved.getId(),
-                currentEmployeeId(),
+                actorEmployeeId,
                 ACTION_ARCHIVED,
                 payload("archivedAt", saved.getArchivedAt())
         );
@@ -315,23 +350,42 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         ProjectTask parent = findById(id);
         String projectCode = requireProject(parent.getProjectId()).getCode();
 
-        return projectTaskRepository.findAllByParentTaskId(id)
+        List<ProjectTask> children = projectTaskRepository.findAllByParentTaskId(id)
                 .stream()
                 .sorted(Comparator.comparing(ProjectTask::getBoardPosition))
-                .map(child -> toResponseDto(child, projectCode))
+                .toList();
+        TaskResponseLookups lookups = loadLookups(children);
+
+        return children.stream()
+                .map(child -> toResponseDto(child, projectCode, lookups))
                 .toList();
     }
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectTaskResponseDto changeParent(UUID id, TaskParentUpdateRequestDto request) {
+        UUID actorEmployeeId = currentEmployeeId();
+
+        return WriteTransactions.execute(
+                transactionManager,
+                () -> changeParentLocked(id, request, actorEmployeeId)
+        );
+    }
+
+    private ProjectTaskResponseDto changeParentLocked(
+            UUID id,
+            TaskParentUpdateRequestDto request,
+            UUID actorEmployeeId
+    ) {
         ProjectTask task = projectTaskRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProjectTaskNotFoundException(id));
 
         if (task.getArchivedAt() != null) {
             throw new TaskArchivedException(id);
         }
+
+        requireExpectedVersion(request.getExpectedVersion(), task);
 
         UUID previousParentId = task.getParentTaskId();
 
@@ -353,7 +407,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
         taskActivityService.record(
                 saved.getId(),
-                currentEmployeeId(),
+                actorEmployeeId,
                 ACTION_PARENT_CHANGED,
                 payload("previousParentTaskId", previousParentId, "parentTaskId", saved.getParentTaskId())
         );
@@ -363,8 +417,18 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectTaskResponseDto move(UUID id, TaskBoardPositionUpdateRequestDto request) {
+        UUID actorEmployeeId = currentEmployeeId();
+
+        return WriteTransactions.execute(transactionManager, () -> moveLocked(id, request, actorEmployeeId));
+    }
+
+    private ProjectTaskResponseDto moveLocked(
+            UUID id,
+            TaskBoardPositionUpdateRequestDto request,
+            UUID actorEmployeeId
+    ) {
         ProjectTask task = projectTaskRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ProjectTaskNotFoundException(id));
 
@@ -372,9 +436,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
             throw new TaskArchivedException(id);
         }
 
-        if (request.getExpectedVersion() == null || !request.getExpectedVersion().equals(task.getVersion())) {
-            throw new ObjectOptimisticLockingFailureException(ProjectTask.class, task.getId());
-        }
+        requireExpectedVersion(request.getExpectedVersion(), task);
 
         BoardColumn targetColumn = requireColumn(task.getProjectId(), request.getTargetColumnId());
         rejectBlockedCompletion(task, targetColumn);
@@ -405,7 +467,7 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
 
         taskActivityService.record(
                 saved.getId(),
-                currentEmployeeId(),
+                actorEmployeeId,
                 ACTION_MOVED,
                 payload(
                         "previousColumnId", previousColumnId,
@@ -417,6 +479,15 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
         emitCompletionEvents(saved, previousColumnId, previousCompletedAt);
 
         return toResponseDto(saved, requireProject(saved.getProjectId()).getCode());
+    }
+
+    private void requireExpectedVersion(Long expectedVersion, ProjectTask task) {
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(task.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ProjectTask.class, task.getId());
+        }
     }
 
     private ProjectTask findById(UUID id) {
@@ -614,12 +685,6 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
                 .toList();
     }
 
-    private boolean isTerminalColumn(UUID columnId) {
-        return boardColumnRepository.findById(columnId)
-                .map(column -> Boolean.TRUE.equals(column.getIsTerminal()))
-                .orElse(false);
-    }
-
     private BigDecimal nextPosition(UUID columnId) {
         BigDecimal max = projectTaskRepository.findMaxBoardPosition(columnId);
 
@@ -676,46 +741,150 @@ public class ProjectTaskServiceImpl implements ProjectTaskService {
     }
 
     private ProjectTaskResponseDto toResponseDto(ProjectTask task, String projectCode) {
+        return toResponseDto(task, projectCode, loadLookups(List.of(task)));
+    }
+
+    private ProjectTaskResponseDto toResponseDto(
+            ProjectTask task,
+            String projectCode,
+            TaskResponseLookups lookups
+    ) {
         ProjectTaskResponseDto response = projectTaskMapper.toResponseDto(task);
 
         response.setKey(projectCode + "-" + task.getTaskNumber());
-
-        taskTypeRepository.findById(task.getTaskTypeId())
-                .ifPresent(taskType -> response.setType(taskType.getCode()));
-
-        boardColumnRepository.findById(task.getColumnId())
-                .ifPresent(column -> response.setStatus(column.getCode()));
-
+        response.setType(lookups.typeCodes.get(task.getTaskTypeId()));
+        response.setStatus(lookups.columnCodes.get(task.getColumnId()));
         response.setAssignees(
-                taskAssigneeRepository.findAllByTaskIdAndUnassignedAtIsNull(task.getId())
-                        .stream()
+                lookups.assigneesByTaskId.getOrDefault(task.getId(), List.of()).stream()
                         .map(taskAssigneeMapper::toResponseDto)
                         .toList()
         );
-
-        response.setChildrenCount(projectTaskRepository.countByParentTaskId(task.getId()));
-        response.setCompletedChildrenCount(
-                projectTaskRepository.countByParentTaskIdAndCompletedAtIsNotNull(task.getId())
-        );
-        response.setBlocked(isBlocked(task));
+        response.setChildrenCount(lookups.childrenCount.getOrDefault(task.getId(), 0L));
+        response.setCompletedChildrenCount(lookups.completedChildrenCount.getOrDefault(task.getId(), 0L));
+        response.setBlocked(lookups.blocked.contains(task.getId()));
 
         return response;
     }
 
-    private boolean isBlocked(ProjectTask task) {
+    private TaskResponseLookups loadLookups(List<ProjectTask> tasks) {
+        if (tasks.isEmpty()) {
+            return TaskResponseLookups.empty();
+        }
+
+        Set<UUID> ids = taskIds(tasks);
+
+        return new TaskResponseLookups(
+                resolveTypeCodes(tasks),
+                resolveColumnCodes(tasks),
+                resolveAssignees(tasks),
+                ids.isEmpty() ? Map.of() : toCountMap(projectTaskRepository.countChildrenGroupedByParentId(ids)),
+                ids.isEmpty() ? Map.of() : toCountMap(projectTaskRepository.countCompletedChildrenGroupedByParentId(ids)),
+                resolveBlockedTasks(tasks)
+        );
+    }
+
+    private Map<UUID, String> resolveTypeCodes(List<ProjectTask> tasks) {
+        Set<UUID> typeIds = tasks.stream()
+                .map(ProjectTask::getTaskTypeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        if (typeIds.isEmpty()) {
+            return Map.of();
+        }
+
+        return taskTypeRepository.findAllById(typeIds).stream()
+                .collect(Collectors.toMap(TaskType::getId, TaskType::getCode));
+    }
+
+    private Map<UUID, String> resolveColumnCodes(List<ProjectTask> tasks) {
+        Set<UUID> columnIds = tasks.stream()
+                .map(ProjectTask::getColumnId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        if (columnIds.isEmpty()) {
+            return Map.of();
+        }
+
+        return boardColumnRepository.findAllById(columnIds).stream()
+                .collect(Collectors.toMap(BoardColumn::getId, BoardColumn::getCode));
+    }
+
+    private Map<UUID, List<TaskAssignee>> resolveAssignees(List<ProjectTask> tasks) {
+        Set<UUID> ids = taskIds(tasks);
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+
+        return taskAssigneeRepository.findAllByTaskIdInAndUnassignedAtIsNull(ids).stream()
+                .collect(Collectors.groupingBy(TaskAssignee::getTaskId));
+    }
+
+    private Set<UUID> resolveBlockedTasks(List<ProjectTask> tasks) {
+        if (tasks.isEmpty()) {
+            return Set.of();
+        }
+
         List<TaskRelation> blockers = taskRelationRepository
-                .findAllByTargetTaskIdInAndRelationType(List.of(task.getId()), TaskRelationType.BLOCKS);
+                .findAllByTargetTaskIdInAndRelationType(taskIds(tasks), TaskRelationType.BLOCKS);
 
         if (blockers.isEmpty()) {
-            return false;
+            return Set.of();
         }
 
         Set<UUID> sourceIds = blockers.stream()
                 .map(TaskRelation::getSourceTaskId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
-        return projectTaskRepository.findAllById(sourceIds).stream()
-                .anyMatch(source -> source.getCompletedAt() == null);
+        Map<UUID, ProjectTask> sources = projectTaskRepository.findAllById(sourceIds).stream()
+                .collect(Collectors.toMap(ProjectTask::getId, Function.identity(), (first, second) -> first));
+
+        Set<UUID> blocked = new HashSet<>();
+        for (TaskRelation relation : blockers) {
+            ProjectTask source = sources.get(relation.getSourceTaskId());
+            if (source != null && source.getCompletedAt() == null) {
+                blocked.add(relation.getTargetTaskId());
+            }
+        }
+
+        return blocked;
+    }
+
+    private boolean isBlocked(ProjectTask task) {
+        return resolveBlockedTasks(List.of(task)).contains(task.getId());
+    }
+
+    private Set<UUID> taskIds(List<ProjectTask> tasks) {
+        return tasks.stream()
+                .map(ProjectTask::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private Map<UUID, Long> toCountMap(List<Object[]> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<UUID, Long> counts = new HashMap<>();
+        for (Object[] row : rows) {
+            counts.put((UUID) row[0], (Long) row[1]);
+        }
+        return counts;
+    }
+
+    private record TaskResponseLookups(
+            Map<UUID, String> typeCodes,
+            Map<UUID, String> columnCodes,
+            Map<UUID, List<TaskAssignee>> assigneesByTaskId,
+            Map<UUID, Long> childrenCount,
+            Map<UUID, Long> completedChildrenCount,
+            Set<UUID> blocked
+    ) {
+        private static TaskResponseLookups empty() {
+            return new TaskResponseLookups(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of());
+        }
     }
 
     private UUID currentEmployeeId() {

@@ -70,12 +70,12 @@ class OutboxPublisherTest {
                     CompletableFuture.completedFuture(null);
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
             when(claimService.markPublished(EVENT_ID, 2)).thenReturn(true);
 
             publisher.publishPendingEvents();
 
-            verify(kafkaTemplate).send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD);
+            verify(kafkaTemplate).send(TOPIC, EVENT_ID.toString(), PAYLOAD);
             verify(claimService).markPublished(EVENT_ID, 2);
             verify(claimService, never()).markFailed(any(), anyInt());
         }
@@ -108,7 +108,7 @@ class OutboxPublisherTest {
 
             publisher.publishPendingEvents();
 
-            verify(kafkaTemplate, times(2)).send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD);
+            verify(kafkaTemplate, times(2)).send(TOPIC, EVENT_ID.toString(), PAYLOAD);
             verify(claimService).markPublished(EVENT_ID, 1);
             verify(claimService).markPublished(EVENT_ID, 2);
         }
@@ -126,7 +126,7 @@ class OutboxPublisherTest {
                     CompletableFuture.completedFuture(null);
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
             when(claimService.markPublished(EVENT_ID, 1)).thenReturn(false);
 
             assertThatCode(() -> publisher.publishPendingEvents()).doesNotThrowAnyException();
@@ -143,7 +143,7 @@ class OutboxPublisherTest {
                     CompletableFuture.completedFuture(null);
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD)).thenReturn(acknowledged);
             when(claimService.markPublished(EVENT_ID, 1))
                     .thenThrow(new IllegalStateException("database unavailable"));
 
@@ -165,7 +165,7 @@ class OutboxPublisherTest {
                     CompletableFuture.failedFuture(new RuntimeException("broker rejected the record"));
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(failed);
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD)).thenReturn(failed);
             when(claimService.markFailed(EVENT_ID, 2)).thenReturn(true);
 
             publisher.publishPendingEvents();
@@ -180,7 +180,7 @@ class OutboxPublisherTest {
             OutboxEvent event = event(3);
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD))
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD))
                     .thenThrow(new KafkaException("producer is closed"));
             when(claimService.markFailed(EVENT_ID, 3)).thenReturn(true);
 
@@ -198,7 +198,7 @@ class OutboxPublisherTest {
             CompletableFuture<SendResult<String, String>> neverCompletes = new CompletableFuture<>();
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD))
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD))
                     .thenReturn(neverCompletes);
 
             shortTimeoutPublisher.publishPendingEvents();
@@ -215,7 +215,7 @@ class OutboxPublisherTest {
                     CompletableFuture.failedFuture(new RuntimeException("send failed"));
 
             when(claimService.claimBatch()).thenReturn(List.of(event));
-            when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(failed);
+            when(kafkaTemplate.send(TOPIC, EVENT_ID.toString(), PAYLOAD)).thenReturn(failed);
             when(claimService.markFailed(EVENT_ID, 1))
                     .thenThrow(new IllegalStateException("database unavailable"));
 

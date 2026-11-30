@@ -16,12 +16,14 @@ import com.zodiakk.projectservice.project.entity.ProjectAssignment;
 import com.zodiakk.projectservice.project.entity.ProjectRole;
 import com.zodiakk.projectservice.project.exception.assignment.InvalidAllocationPercentException;
 import com.zodiakk.projectservice.project.exception.assignment.InvalidAssignmentDatesException;
+import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyEndedException;
 import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyExistsException;
 import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentNotFoundException;
 import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
 import com.zodiakk.projectservice.project.exception.projectrole.ProjectRoleInactiveException;
 import com.zodiakk.projectservice.project.exception.projectrole.ProjectRoleNotFoundException;
 import com.zodiakk.projectservice.project.mapper.ProjectAssignmentMapper;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import com.zodiakk.projectservice.project.repository.ProjectAssignmentRepository;
 import com.zodiakk.projectservice.project.repository.ProjectRepository;
 import com.zodiakk.projectservice.project.repository.ProjectRoleRepository;
@@ -459,7 +461,7 @@ class ProjectAssignmentServiceImplTest {
             ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, null);
             ProjectRole currentRole = role(ROLE_ID, "Developer", false);
             ProjectRole newRole = role(NEW_ROLE_ID, "Lead", true);
-            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder()
+            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L)
                     .projectRoleId(NEW_ROLE_ID)
                     .startDate(START)
                     .endDate(END)
@@ -482,15 +484,21 @@ class ProjectAssignmentServiceImplTest {
             assertThat(result.getEmployeeFullName()).isEqualTo("Ada Lovelace");
             assertThat(result.getProjectRoleName()).isEqualTo("Lead");
             verify(projectAssignmentMapper).updateEntity(request, entity);
-            verifyNoInteractions(outboxEventService);
+            verify(outboxEventService).saveEvent(
+                    eq(ASSIGNMENT_ID),
+                    eq(EventConstants.AGGREGATE_PROJECT_ASSIGNMENT),
+                    eq(EventConstants.PROJECT_ASSIGNMENT_UPDATED),
+                    eq(EventConstants.DEFAULT_EVENT_VERSION),
+                    any()
+            );
         }
 
         @Test
         @DisplayName("keeps an inactive current role when the request does not change it")
         void shouldKeepInactiveRoleWhenItIsUnchanged() {
-            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, END);
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, LocalDate.now().plusMonths(3));
             ProjectRole currentRole = role(ROLE_ID, "Developer", false);
-            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder()
+            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L)
                     .allocationPercent(ALLOCATION)
                     .build();
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
@@ -512,7 +520,7 @@ class ProjectAssignmentServiceImplTest {
         void shouldAssignRoleWhenAssignmentHadNone() {
             ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, null, null);
             ProjectRole newRole = role(NEW_ROLE_ID, "Lead", true);
-            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder()
+            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L)
                     .projectRoleId(NEW_ROLE_ID)
                     .build();
             ProjectAssignmentResponseDto expected = response(ASSIGNMENT_ID);
@@ -535,7 +543,7 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).build()
             ))
                     .isInstanceOf(ProjectAssignmentNotFoundException.class)
                     .hasMessageContaining(ASSIGNMENT_ID.toString());
@@ -547,7 +555,7 @@ class ProjectAssignmentServiceImplTest {
         @DisplayName("throws when the current role does not exist")
         void shouldThrowWhenCurrentRoleIsMissing() {
             ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, null);
-            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder()
+            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L)
                     .projectRoleId(NEW_ROLE_ID)
                     .build();
 
@@ -573,7 +581,7 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().projectRoleId(NEW_ROLE_ID).build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).projectRoleId(NEW_ROLE_ID).build()
             ))
                     .isInstanceOf(ProjectRoleNotFoundException.class)
                     .hasMessageContaining(NEW_ROLE_ID.toString());
@@ -589,7 +597,7 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().projectRoleId(NEW_ROLE_ID).build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).projectRoleId(NEW_ROLE_ID).build()
             ))
                     .isInstanceOf(ProjectRoleInactiveException.class)
                     .hasMessageContaining(NEW_ROLE_ID.toString());
@@ -607,7 +615,7 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().projectRoleId(NEW_ROLE_ID).build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).projectRoleId(NEW_ROLE_ID).build()
             ))
                     .isInstanceOf(ProjectRoleInactiveException.class);
         }
@@ -616,7 +624,7 @@ class ProjectAssignmentServiceImplTest {
         @DisplayName("rejects a requested end date that is before the stored start date")
         void shouldRejectRequestedEndBeforeExistingStart() {
             ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, null, null);
-            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder()
+            ProjectAssignmentUpdateRequestDto request = ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L)
                     .endDate(START.minusDays(1))
                     .allocationPercent(new BigDecimal("150"))
                     .build();
@@ -634,17 +642,37 @@ class ProjectAssignmentServiceImplTest {
         @Test
         @DisplayName("rejects a requested start date that is after the stored end date")
         void shouldRejectRequestedStartAfterExistingEnd() {
-            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, null, END);
+            LocalDate plannedEnd = LocalDate.now().plusMonths(1);
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, null, plannedEnd);
 
             when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().startDate(END.plusDays(1)).build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).startDate(plannedEnd.plusDays(1)).build()
             ))
                     .isInstanceOf(InvalidAssignmentDatesException.class);
 
             verify(projectAssignmentRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("rejects an update after the assignment has ended")
+        void shouldRejectUpdateWhenAssignmentAlreadyEnded() {
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, LocalDate.now().minusDays(1));
+
+            when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> projectAssignmentService.update(
+                    ASSIGNMENT_ID,
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).allocationPercent(ALLOCATION).build()
+            ))
+                    .isInstanceOf(ProjectAssignmentAlreadyEndedException.class)
+                    .hasMessageContaining(ASSIGNMENT_ID.toString());
+
+            verify(projectAssignmentMapper, never()).updateEntity(any(), any());
+            verify(projectAssignmentRepository, never()).save(any());
+            verifyNoInteractions(projectRoleRepository, employeeDirectoryService, outboxEventService);
         }
 
         @Test
@@ -657,12 +685,30 @@ class ProjectAssignmentServiceImplTest {
 
             assertThatThrownBy(() -> projectAssignmentService.update(
                     ASSIGNMENT_ID,
-                    ProjectAssignmentUpdateRequestDto.builder().allocationPercent(allocation).build()
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(1L).allocationPercent(allocation).build()
             ))
                     .isInstanceOf(InvalidAllocationPercentException.class)
                     .hasMessageContaining(allocation.toString());
 
             verify(projectAssignmentMapper, never()).updateEntity(any(), any());
+        }
+
+        @Test
+        @DisplayName("rejects a missing or stale expected version")
+        void shouldRejectMissingOrStaleVersion() {
+            ProjectAssignment entity = assignment(ASSIGNMENT_ID, EMPLOYEE_ID, ROLE_ID, null);
+            when(projectAssignmentRepository.findById(ASSIGNMENT_ID)).thenReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> projectAssignmentService.update(
+                    ASSIGNMENT_ID,
+                    ProjectAssignmentUpdateRequestDto.builder().build()
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("expectedVersion");
+
+            assertThatThrownBy(() -> projectAssignmentService.update(
+                    ASSIGNMENT_ID,
+                    ProjectAssignmentUpdateRequestDto.builder().expectedVersion(9L).build()
+            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
         }
     }
 

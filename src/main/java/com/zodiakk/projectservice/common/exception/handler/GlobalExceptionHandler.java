@@ -11,6 +11,7 @@ import com.zodiakk.projectservice.common.exception.BusinessException;
 import com.zodiakk.projectservice.common.exception.ErrorMessages;
 import com.zodiakk.projectservice.common.exception.ResourceNotFoundException;
 import com.zodiakk.projectservice.integration.exception.EmployeeServiceUnavailableException;
+import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyEndedException;
 import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyExistsException;
 import com.zodiakk.projectservice.project.exception.project.InvalidProjectStatusTransitionException;
 import com.zodiakk.projectservice.project.exception.project.ProjectCodeAlreadyExistsException;
@@ -67,6 +68,7 @@ public class GlobalExceptionHandler {
             ProjectRoleCodeAlreadyExistsException.class,
             ProjectRoleInUseException.class,
             ProjectAssignmentAlreadyExistsException.class,
+            ProjectAssignmentAlreadyEndedException.class,
             ProjectBoardAlreadyExistsException.class,
             BoardColumnCodeAlreadyExistsException.class,
             BoardColumnPositionAlreadyExistsException.class,
@@ -95,7 +97,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleEmployeeServiceUnavailable(EmployeeServiceUnavailableException ex) {
         log.warn("Employee service call failed", ex.getCause());
 
-        return error(HttpStatus.BAD_GATEWAY, ex.getMessage());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)
@@ -112,6 +114,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiErrorResponse> handleBusiness(BusinessException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 

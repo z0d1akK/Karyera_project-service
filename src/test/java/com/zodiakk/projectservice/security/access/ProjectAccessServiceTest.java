@@ -12,6 +12,7 @@ import com.zodiakk.projectservice.project.entity.Project;
 import com.zodiakk.projectservice.project.entity.ProjectAssignment;
 import com.zodiakk.projectservice.project.entity.ProjectLink;
 import com.zodiakk.projectservice.project.entity.ProjectMilestone;
+import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
 import com.zodiakk.projectservice.project.repository.ProjectAssignmentRepository;
 import com.zodiakk.projectservice.project.repository.ProjectLinkRepository;
 import com.zodiakk.projectservice.project.repository.ProjectMilestoneRepository;
@@ -36,6 +37,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -51,6 +53,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -131,6 +134,7 @@ class ProjectAccessServiceTest {
     @BeforeEach
     void setUp() {
         SecurityContextHolder.clearContext();
+        lenient().when(projectRepository.existsById(any())).thenReturn(true);
     }
 
     @AfterEach
@@ -242,9 +246,10 @@ class ProjectAccessServiceTest {
         @DisplayName("is true for roles that can view every project")
         void shouldBeTrueForViewAllRoles(String role) {
             authenticate(role);
+            when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isTrue();
-            verifyNoInteractions(projectRepository, projectAssignmentRepository, employeeDirectoryService);
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
@@ -294,13 +299,13 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false when the project does not exist")
+        @DisplayName("is 404 when the project does not exist")
         void shouldBeFalseWhenProjectIsMissing() {
             authenticate(EMPLOYEE_ROLE);
-            stubCurrentEmployee(EMPLOYEE_ID);
-            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
+            when(projectRepository.existsById(PROJECT_ID)).thenReturn(false);
 
-            assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
+            assertThatThrownBy(() -> projectAccessService.canViewProject(PROJECT_ID))
+                    .isInstanceOf(ProjectNotFoundException.class);
             verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
@@ -308,32 +313,35 @@ class ProjectAccessServiceTest {
         @DisplayName("is false when the current employee cannot be resolved")
         void shouldBeFalseWithoutCurrentEmployee() {
             authenticate(EMPLOYEE_ROLE);
+            when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
             when(employeeDirectoryService.findCurrentEmployeeId()).thenReturn(Optional.empty());
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
-            verifyNoInteractions(projectRepository, projectAssignmentRepository);
+            verify(projectAssignmentRepository, never()).findActiveOnDate(any(), any());
         }
 
         @Test
         @DisplayName("is false when the employee directory has no record")
         void shouldBeFalseWhenEmployeeReferenceIsMissing() {
             authenticate(EMPLOYEE_ROLE);
+            when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
             when(employeeDirectoryService.findCurrentEmployeeId())
                     .thenThrow(new EmployeeReferenceNotFoundException(USER_ID));
 
             assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
-            verifyNoInteractions(projectRepository);
         }
 
         @Test
-        @DisplayName("is false when the employee directory is unavailable")
-        void shouldBeFalseWhenEmployeeDirectoryIsUnavailable() {
+        @DisplayName("propagates employee service unavailability instead of denying access")
+        void shouldPropagateWhenEmployeeDirectoryIsUnavailable() {
             authenticate(EMPLOYEE_ROLE);
+            when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
             when(employeeDirectoryService.findCurrentEmployeeId())
                     .thenThrow(new EmployeeServiceUnavailableException(new IllegalStateException("down")));
 
-            assertThat(projectAccessService.canViewProject(PROJECT_ID)).isFalse();
-            verifyNoInteractions(projectRepository);
+            assertThatThrownBy(() -> projectAccessService.canViewProject(PROJECT_ID))
+                    .isInstanceOf(EmployeeServiceUnavailableException.class)
+                    .isNotInstanceOf(AccessDeniedException.class);
         }
     }
 
@@ -629,7 +637,7 @@ class ProjectAccessServiceTest {
             stubTask();
 
             assertThat(projectAccessService.canViewTask(TASK_ID)).isTrue();
-            verifyNoInteractions(employeeDirectoryService, projectRepository, taskAssigneeRepository);
+            verifyNoInteractions(employeeDirectoryService, taskAssigneeRepository);
         }
 
         @Test
@@ -718,7 +726,7 @@ class ProjectAccessServiceTest {
             when(employeeDirectoryService.findCurrentEmployeeId()).thenReturn(Optional.empty());
 
             assertThat(projectAccessService.canViewTask(TASK_ID)).isFalse();
-            verifyNoInteractions(projectRepository, taskAssigneeRepository);
+            verifyNoInteractions(taskAssigneeRepository);
         }
     }
 
@@ -840,14 +848,16 @@ class ProjectAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false when the employee directory is unavailable")
-        void shouldBeFalseWhenEmployeeDirectoryIsUnavailable() {
+        @DisplayName("propagates employee service unavailability instead of denying access")
+        void shouldPropagateWhenEmployeeDirectoryIsUnavailable() {
             authenticate(EMPLOYEE_ROLE);
             stubTask();
             when(employeeDirectoryService.findCurrentEmployeeId())
                     .thenThrow(new EmployeeServiceUnavailableException(new IllegalStateException("down")));
 
-            assertThat(projectAccessService.canEditTask(TASK_ID)).isFalse();
+            assertThatThrownBy(() -> projectAccessService.canEditTask(TASK_ID))
+                    .isInstanceOf(EmployeeServiceUnavailableException.class)
+                    .isNotInstanceOf(AccessDeniedException.class);
             verifyNoInteractions(projectRepository, taskAssigneeRepository);
         }
     }
@@ -1420,6 +1430,7 @@ class ProjectAccessServiceTest {
     }
 
     private void stubProject(UUID projectManagerId, UUID deliveryManagerId) {
+        lenient().when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(
                 Project.builder()
                         .id(PROJECT_ID)

@@ -56,3 +56,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/tables/021-seed-demo-project.yaml
+
+  - include:
+      file: db/changelog/tables/022-seed-demo-project-511.yaml

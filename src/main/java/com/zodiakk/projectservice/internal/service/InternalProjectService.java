@@ -1,5 +1,7 @@
 package com.zodiakk.projectservice.internal.service;
 
+import java.util.List;
+
 import com.zodiakk.projectservice.internal.dto.MemberEligibilityResponseDto;
 import com.zodiakk.projectservice.internal.dto.ProjectHistoryResponseDto;
 import com.zodiakk.projectservice.internal.dto.TaskCompletionEvidenceResponseDto;
@@ -28,7 +30,7 @@ public interface InternalProjectService {
 
     MemberEligibilityResponseDto getMemberEligibility(UUID projectId, UUID employeeId);
 
-    java.util.List<UUID> memberIds(UUID projectId);
+    List<UUID> memberIds(UUID projectId);
 
     boolean managesProject(UUID projectId, UUID employeeId);
 

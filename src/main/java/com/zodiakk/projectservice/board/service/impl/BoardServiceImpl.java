@@ -22,6 +22,7 @@ import com.zodiakk.projectservice.board.repository.BoardColumnRepository;
 import com.zodiakk.projectservice.board.repository.ProjectBoardRepository;
 import com.zodiakk.projectservice.board.service.BoardService;
 import com.zodiakk.projectservice.common.enums.TaskRelationType;
+import com.zodiakk.projectservice.project.entity.Project;
 import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
 import com.zodiakk.projectservice.project.repository.ProjectRepository;
 import com.zodiakk.projectservice.task.entity.ProjectTask;
@@ -33,6 +34,7 @@ import com.zodiakk.projectservice.task.repository.TaskAssigneeRepository;
 import com.zodiakk.projectservice.task.repository.TaskRelationRepository;
 import com.zodiakk.projectservice.task.repository.TaskTypeRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -90,9 +92,8 @@ public class BoardServiceImpl implements BoardService {
         Map<UUID, String> typeCodes = resolveTypeCodes(tasks);
         Map<UUID, List<UUID>> assignees = resolveAssignees(tasks);
         Set<UUID> blocked = resolveBlockedTasks(tasks);
-        String projectCode = projectRepository.findById(projectId)
-                .map(project -> project.getCode())
-                .orElse("");
+        Project project = projectRepository.findById(projectId).orElse(null);
+        String projectCode = project == null ? "" : project.getCode();
 
         List<BoardColumnResponseDto> columnDtos = columns.stream()
                 .map(column -> toColumnResponse(column, tasksByColumn, typeCodes, assignees, blocked, projectCode))
@@ -100,6 +101,9 @@ public class BoardServiceImpl implements BoardService {
 
         ProjectBoardResponseDto response = projectBoardMapper.toResponseDto(board);
         response.setColumns(columnDtos);
+        if (project != null) {
+            response.setVersion(project.getVersion());
+        }
 
         return response;
     }
@@ -123,6 +127,7 @@ public class BoardServiceImpl implements BoardService {
 
         ProjectBoardResponseDto response = projectBoardMapper.toResponseDto(projectBoardRepository.save(board));
         response.setColumns(List.of());
+        applyProjectVersion(response, projectId);
 
         return response;
     }
@@ -142,6 +147,7 @@ public class BoardServiceImpl implements BoardService {
                         .map(boardColumnMapper::toResponseDto)
                         .toList()
         );
+        applyProjectVersion(response, board.getProjectId());
 
         return response;
     }
@@ -237,6 +243,12 @@ public class BoardServiceImpl implements BoardService {
                 .findFirstByProjectIdOrderByCreatedAtAsc(projectId)
                 .orElseThrow(() -> new ProjectBoardNotFoundException(projectId));
 
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        if (request.getExpectedVersion() == null || !request.getExpectedVersion().equals(project.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(Project.class, projectId);
+        }
+
         List<BoardColumn> columns = boardColumnRepository.findAllByBoardIdOrderByPositionAsc(board.getId());
 
         Set<UUID> requestedIds = new LinkedHashSet<>(request.getColumnIds());
@@ -271,8 +283,13 @@ public class BoardServiceImpl implements BoardService {
                         .map(this::toColumnResponse)
                         .toList()
         );
+        applyProjectVersion(response, projectId);
 
         return response;
+    }
+
+    private void applyProjectVersion(ProjectBoardResponseDto response, UUID projectId) {
+        projectRepository.findById(projectId).ifPresent(project -> response.setVersion(project.getVersion()));
     }
 
     private ProjectBoard findBoard(UUID id) {

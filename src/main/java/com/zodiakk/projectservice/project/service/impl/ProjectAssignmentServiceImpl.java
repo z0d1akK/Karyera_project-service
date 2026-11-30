@@ -15,6 +15,7 @@ import com.zodiakk.projectservice.project.entity.ProjectAssignment;
 import com.zodiakk.projectservice.project.entity.ProjectRole;
 import com.zodiakk.projectservice.project.exception.assignment.InvalidAllocationPercentException;
 import com.zodiakk.projectservice.project.exception.assignment.InvalidAssignmentDatesException;
+import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyEndedException;
 import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentAlreadyExistsException;
 import com.zodiakk.projectservice.project.exception.assignment.ProjectAssignmentNotFoundException;
 import com.zodiakk.projectservice.project.exception.project.ProjectNotFoundException;
@@ -32,9 +33,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -66,6 +71,13 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
     private final EmployeeDirectoryService employeeDirectoryService;
 
     private final ProjectAccessService projectAccessService;
+
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     @Override
     @PreAuthorize("isAuthenticated()")
@@ -107,7 +119,7 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
 
     @Override
     @PreAuthorize("@projectAccess.canManageProjectMembers(#projectId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectAssignmentResponseDto create(UUID projectId, ProjectAssignmentCreateRequestDto request) {
         request.setProjectId(projectId);
 
@@ -127,29 +139,43 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
         validateDates(request.getStartDate(), request.getEndDate());
         validateAllocation(request.getAllocationPercent());
 
-        ProjectAssignment assignment = projectAssignmentMapper.toEntity(request);
-        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
+        ProjectRole persistRole = role;
+        return WriteTransactions.execute(transactionManager, () -> {
+            ProjectAssignment assignment = projectAssignmentMapper.toEntity(request);
+            ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
 
-        outboxEventService.saveEvent(
-                saved.getId(),
-                EventConstants.AGGREGATE_PROJECT_ASSIGNMENT,
-                EventConstants.PROJECT_ASSIGNMENT_CREATED,
-                EventConstants.DEFAULT_EVENT_VERSION,
-                assignmentPayload(saved)
-        );
+            outboxEventService.saveEvent(
+                    saved.getId(),
+                    EventConstants.AGGREGATE_PROJECT_ASSIGNMENT,
+                    EventConstants.PROJECT_ASSIGNMENT_CREATED,
+                    EventConstants.DEFAULT_EVENT_VERSION,
+                    assignmentPayload(saved)
+            );
 
-        return toResponseDto(
-                saved,
-                Map.of(employee.getEmployeeId(), employee),
-                Map.of(role.getId(), role)
-        );
+            return toResponseDto(
+                    saved,
+                    Map.of(employee.getEmployeeId(), employee),
+                    Map.of(persistRole.getId(), persistRole)
+            );
+        });
     }
 
     @Override
     @PreAuthorize("@projectAccess.canManageAssignment(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectAssignmentResponseDto update(UUID id, ProjectAssignmentUpdateRequestDto request) {
         ProjectAssignment assignment = findById(id);
+
+        if (request.getExpectedVersion() == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!request.getExpectedVersion().equals(assignment.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ProjectAssignment.class, assignment.getId());
+        }
+
+        if (assignment.getEndDate() != null && !assignment.getEndDate().isAfter(LocalDate.now())) {
+            throw new ProjectAssignmentAlreadyEndedException(id);
+        }
 
         ProjectRole role = assignment.getProjectRoleId() != null
                 ? requireRole(assignment.getProjectRoleId())
@@ -170,22 +196,33 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
         requireNoOverlap(assignment.getProjectId(), assignment.getEmployeeId(), startDate, endDate, assignment.getId());
         validateAllocation(request.getAllocationPercent());
 
-        projectAssignmentMapper.updateEntity(request, assignment);
-
-        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
+        ProjectRole persistRole = role;
+        ProjectAssignment saved = WriteTransactions.execute(transactionManager, () -> {
+            projectAssignmentMapper.updateEntity(request, assignment);
+            ProjectAssignment persisted = projectAssignmentRepository.saveAndFlush(assignment);
+            outboxEventService.saveEvent(
+                    persisted.getId(),
+                    EventConstants.AGGREGATE_PROJECT_ASSIGNMENT,
+                    EventConstants.PROJECT_ASSIGNMENT_UPDATED,
+                    EventConstants.DEFAULT_EVENT_VERSION,
+                    assignmentPayload(persisted)
+            );
+            return persisted;
+        });
 
         return toResponseDto(
                 saved,
                 employeeDirectoryService.resolveAll(List.of(saved.getEmployeeId())),
-                role != null ? Map.of(role.getId(), role) : Map.of()
+                persistRole != null ? Map.of(persistRole.getId(), persistRole) : Map.of()
         );
     }
 
     @Override
     @PreAuthorize("@projectAccess.canManageAssignment(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ProjectAssignmentResponseDto end(UUID id, ProjectAssignmentEndRequestDto request) {
-        ProjectAssignment assignment = projectAssignmentRepository.findByIdForUpdate(id)
+        ProjectAssignment assignment = projectAssignmentRepository.findById(id)
+                .or(() -> projectAssignmentRepository.findByIdForUpdate(id))
                 .orElseThrow(() -> new ProjectAssignmentNotFoundException(id));
 
         if (request.getExpectedVersion() == null || !request.getExpectedVersion().equals(assignment.getVersion())) {
@@ -206,16 +243,21 @@ public class ProjectAssignmentServiceImpl implements ProjectAssignmentService {
 
         validateDates(assignment.getStartDate(), endDate);
 
-        assignment.setEndDate(endDate);
-        ProjectAssignment saved = projectAssignmentRepository.saveAndFlush(assignment);
+        ProjectAssignment saved = WriteTransactions.execute(transactionManager, () -> {
+            ProjectAssignment locked = projectAssignmentRepository.findByIdForUpdate(id)
+                    .orElse(assignment);
+            locked.setEndDate(endDate);
+            ProjectAssignment persisted = projectAssignmentRepository.saveAndFlush(locked);
 
-        outboxEventService.saveEvent(
-                saved.getId(),
-                EventConstants.AGGREGATE_PROJECT_ASSIGNMENT,
-                EventConstants.PROJECT_ASSIGNMENT_ENDED,
-                EventConstants.DEFAULT_EVENT_VERSION,
-                assignmentPayload(saved)
-        );
+            outboxEventService.saveEvent(
+                    persisted.getId(),
+                    EventConstants.AGGREGATE_PROJECT_ASSIGNMENT,
+                    EventConstants.PROJECT_ASSIGNMENT_ENDED,
+                    EventConstants.DEFAULT_EVENT_VERSION,
+                    assignmentPayload(persisted)
+            );
+            return persisted;
+        });
 
         return toResponseDto(
                 saved,

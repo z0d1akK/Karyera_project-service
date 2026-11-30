@@ -155,7 +155,7 @@ class OutboxIntegrationTest extends AbstractIntegrationTest {
 
             List<ConsumerRecord<String, String>> records = pollRecords(
                     PROJECT_EVENTS_TOPIC,
-                    record -> record.key().equals(aggregateId.toString()),
+                    record -> record.key().equals(stored.getId().toString()),
                     Duration.ofSeconds(20)
             );
 

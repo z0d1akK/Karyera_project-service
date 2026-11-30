@@ -1,5 +1,6 @@
 package com.zodiakk.projectservice.task.service.impl;
 
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.task.dto.request.action.TaskCommentCreateRequestDto;
 import com.zodiakk.projectservice.task.dto.response.TaskCommentResponseDto;
@@ -11,8 +12,11 @@ import com.zodiakk.projectservice.task.repository.TaskCommentRepository;
 import com.zodiakk.projectservice.task.service.TaskActivityService;
 import com.zodiakk.projectservice.task.service.TaskCommentService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -36,6 +40,13 @@ public class TaskCommentServiceImpl implements TaskCommentService {
 
     private final EmployeeDirectoryService employeeDirectoryService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("@projectAccess.canViewTask(#taskId)")
     public List<TaskCommentResponseDto> findAll(UUID taskId) {
@@ -51,7 +62,7 @@ public class TaskCommentServiceImpl implements TaskCommentService {
 
     @Override
     @PreAuthorize("@projectAccess.canViewTask(#taskId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TaskCommentResponseDto create(UUID taskId, TaskCommentCreateRequestDto request) {
         if (!projectTaskRepository.existsById(taskId)) {
             throw new ProjectTaskNotFoundException(taskId);
@@ -59,21 +70,23 @@ public class TaskCommentServiceImpl implements TaskCommentService {
 
         UUID authorEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
 
-        TaskComment comment = TaskComment.builder()
-                .taskId(taskId)
-                .authorEmployeeId(authorEmployeeId)
-                .content(request.getContent())
-                .build();
+        return WriteTransactions.execute(transactionManager, () -> {
+            TaskComment comment = TaskComment.builder()
+                    .taskId(taskId)
+                    .authorEmployeeId(authorEmployeeId)
+                    .content(request.getContent())
+                    .build();
 
-        TaskComment saved = taskCommentRepository.save(comment);
+            TaskComment saved = taskCommentRepository.save(comment);
 
-        taskActivityService.record(
-                taskId,
-                authorEmployeeId,
-                ACTION_COMMENT_ADDED,
-                Map.of("commentId", saved.getId())
-        );
+            taskActivityService.record(
+                    taskId,
+                    authorEmployeeId,
+                    ACTION_COMMENT_ADDED,
+                    Map.of("commentId", saved.getId())
+            );
 
-        return taskCommentMapper.toResponseDto(saved);
+            return taskCommentMapper.toResponseDto(saved);
+        });
     }
 }

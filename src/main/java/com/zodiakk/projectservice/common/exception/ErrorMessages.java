@@ -25,6 +25,8 @@ public class ErrorMessages {
 
     public static final String PROJECT_ASSIGNMENT_ALREADY_EXISTS = "Сотрудник %s уже назначен на проект %s";
 
+    public static final String PROJECT_ASSIGNMENT_ALREADY_ENDED = "Назначение на проект уже завершено: %s";
+
     public static final String INVALID_ASSIGNMENT_DATES = "Дата окончания назначения не может быть раньше даты начала";
 
     public static final String INVALID_ALLOCATION_PERCENT = "Процент загрузки должен быть в диапазоне от 0 до 100: %s";
@@ -98,8 +100,6 @@ public class ErrorMessages {
     public static final String EMPLOYEE_SERVICE_UNAVAILABLE = "Сервис сотрудников недоступен. Попробуйте позднее";
 
     public static final String CONCURRENT_MODIFICATION = "Объект был изменён другим пользователем. Обновите данные и повторите попытку";
-
-    public static final String UNSUPPORTED_EVENT_TYPE = "Неподдерживаемый тип события: %s";
 
     public static final String OUTBOX_EVENT_SERIALIZATION_FAILED = "Не удалось сериализовать outbox-событие: %s";
 

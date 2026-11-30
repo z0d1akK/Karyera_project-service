@@ -129,6 +129,7 @@ class TaskApiIntegrationTest extends AbstractIntegrationTest {
         submit(get("/api/v1/tasks/{id}", storyId), null, 200);
         story = submit(patch("/api/v1/tasks/{id}", storyId),
                 ProjectTaskUpdateRequestDto.builder()
+                        .expectedVersion(0L)
                         .title("Write the updated story")
                         .description("Refined scope")
                         .priority(TaskPriority.HIGH)

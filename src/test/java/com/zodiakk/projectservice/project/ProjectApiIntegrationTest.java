@@ -113,7 +113,7 @@ class ProjectApiIntegrationTest extends AbstractIntegrationTest {
 
         submit(get("/api/v1/projects/{id}", projectId), null, 200);
         submit(patch("/api/v1/projects/{id}", projectId),
-                ProjectUpdateRequestDto.builder().description("Updated delivery scope").build(),
+                ProjectUpdateRequestDto.builder().description("Updated delivery scope").expectedVersion(0L).build(),
                 200);
         JsonNode currentProject = submit(get("/api/v1/projects/{id}", projectId), null, 200);
         submit(patch("/api/v1/projects/{id}/status", projectId),
@@ -133,9 +133,11 @@ class ProjectApiIntegrationTest extends AbstractIntegrationTest {
         JsonNode extra = submit(post("/api/v1/projects/{id}/board/columns", projectId),
                 column("EXTRA", "Extra", 2, false, false), 201);
 
+        JsonNode projectForReorder = submit(get("/api/v1/projects/{id}", projectId), null, 200);
         JsonNode reordered = submit(patch("/api/v1/projects/{id}/board/columns/order", projectId),
                 BoardColumnOrderUpdateRequestDto.builder()
                         .columnIds(List.of(idOf(doing), idOf(todo), idOf(extra)))
+                        .expectedVersion(versionOf(projectForReorder))
                         .build(),
                 200);
         assertThat(reordered.get("columns")).hasSize(3);
@@ -200,6 +202,7 @@ class ProjectApiIntegrationTest extends AbstractIntegrationTest {
                 .param("sortDirection", "DESC"), null, 200);
         JsonNode updatedAssignment = submit(patch("/api/v1/assignments/{id}", idOf(assignment)),
                 ProjectAssignmentUpdateRequestDto.builder()
+                        .expectedVersion(0L)
                         .allocationPercent(new BigDecimal("80.00"))
                         .build(),
                 200);
@@ -209,6 +212,12 @@ class ProjectApiIntegrationTest extends AbstractIntegrationTest {
                         .comment("Rolled off the project")
                         .build(),
                 200);
+        submit(patch("/api/v1/assignments/{id}", idOf(assignment)),
+                ProjectAssignmentUpdateRequestDto.builder()
+                        .expectedVersion(0L)
+                        .allocationPercent(new BigDecimal("40.00"))
+                        .build(),
+                409);
 
         JsonNode milestone = submit(post("/api/v1/projects/{id}/milestones", projectId),
                 ProjectMilestoneCreateRequestDto.builder()

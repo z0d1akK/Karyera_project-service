@@ -143,13 +143,15 @@ class EmployeeDirectoryServiceTest {
         }
 
         @Test
-        @DisplayName("returns empty when the employee service is unavailable")
-        void shouldReturnEmptyWhenServiceIsUnavailable() {
+        @DisplayName("propagates employee service unavailability")
+        void shouldPropagateWhenServiceIsUnavailable() {
             authenticate();
             when(employeeServiceClient.getByUserId(USER_ID))
                     .thenThrow(mock(FeignException.ServiceUnavailable.class));
 
-            assertThat(service.findCurrentEmployeeId()).isEmpty();
+            assertThatThrownBy(() -> service.findCurrentEmployeeId())
+                    .isInstanceOf(EmployeeServiceUnavailableException.class)
+                    .isNotInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         }
 
         @Test

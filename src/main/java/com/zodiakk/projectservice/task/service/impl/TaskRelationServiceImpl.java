@@ -1,6 +1,7 @@
 package com.zodiakk.projectservice.task.service.impl;
 
 import com.zodiakk.projectservice.common.enums.TaskRelationType;
+import com.zodiakk.projectservice.common.tx.WriteTransactions;
 import com.zodiakk.projectservice.integration.service.EmployeeDirectoryService;
 import com.zodiakk.projectservice.task.dto.request.action.TaskRelationCreateRequestDto;
 import com.zodiakk.projectservice.task.dto.response.TaskRelationResponseDto;
@@ -17,8 +18,11 @@ import com.zodiakk.projectservice.task.repository.TaskRelationRepository;
 import com.zodiakk.projectservice.task.service.TaskActivityService;
 import com.zodiakk.projectservice.task.service.TaskRelationService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
@@ -48,6 +52,13 @@ public class TaskRelationServiceImpl implements TaskRelationService {
 
     private final EmployeeDirectoryService employeeDirectoryService;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     @Override
     @PreAuthorize("@projectAccess.canViewTask(#taskId)")
     public List<TaskRelationResponseDto> findAll(UUID taskId) {
@@ -63,8 +74,18 @@ public class TaskRelationServiceImpl implements TaskRelationService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTask(#sourceTaskId)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TaskRelationResponseDto create(UUID sourceTaskId, TaskRelationCreateRequestDto request) {
+        UUID createdBy = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
+
+        return WriteTransactions.execute(transactionManager, () -> createLocked(sourceTaskId, request, createdBy));
+    }
+
+    private TaskRelationResponseDto createLocked(
+            UUID sourceTaskId,
+            TaskRelationCreateRequestDto request,
+            UUID createdBy
+    ) {
         ProjectTask source = findTask(sourceTaskId);
         ProjectTask target = findTask(request.getTargetTaskId());
 
@@ -89,8 +110,6 @@ public class TaskRelationServiceImpl implements TaskRelationService {
             throw new TaskDependencyCycleException();
         }
 
-        UUID createdBy = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
-
         TaskRelation relation = TaskRelation.builder()
                 .sourceTaskId(source.getId())
                 .targetTaskId(target.getId())
@@ -112,19 +131,27 @@ public class TaskRelationServiceImpl implements TaskRelationService {
 
     @Override
     @PreAuthorize("@projectAccess.canEditTaskRelation(#id)")
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void delete(UUID id) {
-        TaskRelation relation = taskRelationRepository.findById(id)
+        TaskRelation existing = taskRelationRepository.findById(id)
                 .orElseThrow(() -> new TaskRelationNotFoundException(id));
 
-        taskRelationRepository.delete(relation);
+        UUID actorEmployeeId = employeeDirectoryService.getCurrentEmployee().getEmployeeId();
 
-        taskActivityService.record(
-                relation.getSourceTaskId(),
-                employeeDirectoryService.getCurrentEmployee().getEmployeeId(),
-                ACTION_DELETED,
-                changes(relation)
-        );
+        WriteTransactions.execute(transactionManager, () -> {
+            TaskRelation relation = taskRelationRepository.findById(existing.getId())
+                    .orElseThrow(() -> new TaskRelationNotFoundException(id));
+
+            taskRelationRepository.delete(relation);
+
+            taskActivityService.record(
+                    relation.getSourceTaskId(),
+                    actorEmployeeId,
+                    ACTION_DELETED,
+                    changes(relation)
+            );
+            return null;
+        });
     }
 
     private ProjectTask findTask(UUID id) {

@@ -56,6 +56,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -161,6 +162,11 @@ class ProjectTaskServiceImplTest {
     @BeforeEach
     void setUp() {
         lenient().when(taskAssigneeRepository.findAllByTaskIdAndUnassignedAtIsNull(any())).thenReturn(List.of());
+        lenient().when(taskAssigneeRepository.findAllByTaskIdInAndUnassignedAtIsNull(any())).thenReturn(List.of());
+        lenient().when(taskTypeRepository.findAllById(any())).thenReturn(List.of());
+        lenient().when(boardColumnRepository.findAllById(any())).thenReturn(List.of());
+        lenient().when(projectTaskRepository.countChildrenGroupedByParentId(any())).thenReturn(List.of());
+        lenient().when(projectTaskRepository.countCompletedChildrenGroupedByParentId(any())).thenReturn(List.of());
         lenient().when(employeeDirectoryService.getCurrentEmployee()).thenReturn(
                 EmployeeReferenceDto.builder().employeeId(EMPLOYEE_ID).fullName("Ada").active(true).build()
         );
@@ -213,8 +219,8 @@ class ProjectTaskServiceImplTest {
             when(projectTaskRepository.findAll(any(Specification.class), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(task)));
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project("PRJ")));
-            when(taskTypeRepository.findById(TYPE_ID)).thenReturn(Optional.of(type(TYPE_ID, "SUBTASK", true)));
-            when(boardColumnRepository.findById(COLUMN_ID)).thenReturn(Optional.of(column(COLUMN_ID, false)));
+            when(taskTypeRepository.findAllById(any())).thenReturn(List.of(type(TYPE_ID, "SUBTASK", true)));
+            when(boardColumnRepository.findAllById(any())).thenReturn(List.of(column(COLUMN_ID, false)));
 
             var page = service.findAll(PROJECT_ID, filter, PageRequestDto.builder().page(0).size(10).build());
 
@@ -253,14 +259,16 @@ class ProjectTaskServiceImplTest {
             task.setTaskNumber(4L);
             when(projectTaskRepository.findById(TASK_ID)).thenReturn(Optional.of(task));
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project("PRJ")));
-            when(taskTypeRepository.findById(TYPE_ID)).thenReturn(Optional.empty());
-            when(boardColumnRepository.findById(COLUMN_ID)).thenReturn(Optional.empty());
-            when(taskAssigneeRepository.findAllByTaskIdAndUnassignedAtIsNull(TASK_ID)).thenReturn(List.of(
+            when(taskTypeRepository.findAllById(any())).thenReturn(List.of());
+            when(boardColumnRepository.findAllById(any())).thenReturn(List.of());
+            when(taskAssigneeRepository.findAllByTaskIdInAndUnassignedAtIsNull(any())).thenReturn(List.of(
                     TaskAssignee.builder().taskId(TASK_ID).assignmentId(ASSIGNMENT_ID).build()
             ));
-            when(projectTaskRepository.countByParentTaskId(TASK_ID)).thenReturn(3L);
-            when(projectTaskRepository.countByParentTaskIdAndCompletedAtIsNotNull(TASK_ID)).thenReturn(1L);
-            when(taskRelationRepository.findAllByTargetTaskIdInAndRelationType(List.of(TASK_ID), TaskRelationType.BLOCKS))
+            when(projectTaskRepository.countChildrenGroupedByParentId(any()))
+                    .thenReturn(List.<Object[]>of(new Object[]{TASK_ID, 3L}));
+            when(projectTaskRepository.countCompletedChildrenGroupedByParentId(any()))
+                    .thenReturn(List.<Object[]>of(new Object[]{TASK_ID, 1L}));
+            when(taskRelationRepository.findAllByTargetTaskIdInAndRelationType(any(), eq(TaskRelationType.BLOCKS)))
                     .thenReturn(List.of(TaskRelation.builder()
                             .sourceTaskId(BLOCKER_ID)
                             .targetTaskId(TASK_ID)
@@ -540,7 +548,7 @@ class ProjectTaskServiceImplTest {
             task.setDescription("Same");
             stubExisting(task);
             stubUpdateMapper();
-            ProjectTaskUpdateRequestDto request = ProjectTaskUpdateRequestDto.builder()
+            ProjectTaskUpdateRequestDto request = ProjectTaskUpdateRequestDto.builder().expectedVersion(1L)
                     .title("New")
                     .priority(TaskPriority.LOW)
                     .description(null)
@@ -562,7 +570,7 @@ class ProjectTaskServiceImplTest {
             ProjectTask task = task(TASK_ID, "TASK");
             stubExisting(task);
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).build());
 
             verify(projectTaskRepository).save(task);
             verifyNoInteractions(taskActivityService, outboxEventService);
@@ -580,7 +588,7 @@ class ProjectTaskServiceImplTest {
                 return null;
             }).when(projectTaskMapper).updateEntity(any(), any());
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().complexity(TaskComplexity.HIGH).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).complexity(TaskComplexity.HIGH).build());
 
             verify(outboxEventService).saveEvent(
                     eq(TASK_ID),
@@ -598,8 +606,8 @@ class ProjectTaskServiceImplTest {
             task.setComplexity(TaskComplexity.LOW);
             stubExisting(task);
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().complexity(null).build());
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().complexity(TaskComplexity.LOW).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).complexity(null).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).complexity(TaskComplexity.LOW).build());
 
             verify(outboxEventService, never()).saveEvent(any(), any(), any(), anyInt(), any());
         }
@@ -611,7 +619,7 @@ class ProjectTaskServiceImplTest {
             stubExisting(task);
             stubColumn(column(OTHER_COLUMN_ID, true));
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().columnId(OTHER_COLUMN_ID).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).columnId(OTHER_COLUMN_ID).build());
 
             assertThat(task.getColumnId()).isEqualTo(OTHER_COLUMN_ID);
             assertThat(task.getCompletedAt()).isNotNull();
@@ -634,7 +642,7 @@ class ProjectTaskServiceImplTest {
             stubExisting(task);
             stubColumn(column(OTHER_COLUMN_ID, false));
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().columnId(OTHER_COLUMN_ID).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).columnId(OTHER_COLUMN_ID).build());
 
             assertThat(task.getCompletedAt()).isNull();
             verify(outboxEventService).saveEvent(
@@ -655,7 +663,7 @@ class ProjectTaskServiceImplTest {
             stubExisting(task);
             stubColumn(column(OTHER_COLUMN_ID, true));
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().columnId(OTHER_COLUMN_ID).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).columnId(OTHER_COLUMN_ID).build());
 
             assertThat(task.getCompletedAt()).isEqualTo(completedAt);
             verify(outboxEventService, never()).saveEvent(any(), any(), any(), anyInt(), any());
@@ -673,7 +681,7 @@ class ProjectTaskServiceImplTest {
             when(projectTaskRepository.findAllByParentTaskId(TASK_ID)).thenReturn(List.of(child));
             when(taskTypeRepository.findAllById(any())).thenReturn(List.of(type(CHILD_TYPE_ID, "SUBTASK", true)));
 
-            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().taskTypeId(PARENT_TYPE_ID).build());
+            service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).taskTypeId(PARENT_TYPE_ID).build());
 
             verify(taskActivityService).record(eq(TASK_ID), eq(EMPLOYEE_ID), eq("TASK_UPDATED"), any());
         }
@@ -691,7 +699,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().taskTypeId(PARENT_TYPE_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).taskTypeId(PARENT_TYPE_ID).build()
             ))
                     .isInstanceOf(InvalidParentTaskTypeException.class)
                     .hasMessage(ErrorMessages.INVALID_PARENT_TASK_TYPE.formatted("EPIC", "SUBTASK"));
@@ -710,7 +718,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().taskTypeId(PARENT_TYPE_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).taskTypeId(PARENT_TYPE_ID).build()
             )).isInstanceOf(InvalidParentTaskTypeException.class);
         }
 
@@ -729,7 +737,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().taskTypeId(CHILD_TYPE_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).taskTypeId(CHILD_TYPE_ID).build()
             )).isInstanceOf(InvalidParentTaskTypeException.class);
         }
 
@@ -742,7 +750,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().parentTaskId(TASK_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).parentTaskId(TASK_ID).build()
             )).isInstanceOf(TaskHierarchyCycleException.class);
 
             ProjectTask parent = task(PARENT_ID, "EPIC");
@@ -753,7 +761,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().parentTaskId(PARENT_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).parentTaskId(PARENT_ID).build()
             )).isInstanceOf(TaskHierarchyCycleException.class);
         }
 
@@ -774,7 +782,7 @@ class ProjectTaskServiceImplTest {
 
             assertThatThrownBy(() -> service.update(
                     TASK_ID,
-                    ProjectTaskUpdateRequestDto.builder().parentTaskId(PARENT_ID).build()
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).parentTaskId(PARENT_ID).build()
             )).isInstanceOf(TaskHierarchyCycleException.class);
         }
 
@@ -782,19 +790,35 @@ class ProjectTaskServiceImplTest {
         @DisplayName("fails when the task is missing, archived, or its project is missing")
         void shouldFailForMissingOrArchivedTask() {
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.empty());
-            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().build()))
+            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).build()))
                     .isInstanceOf(ProjectTaskNotFoundException.class);
 
             ProjectTask archived = task(TASK_ID, "TASK");
             archived.setArchivedAt(OffsetDateTime.now(ZoneOffset.UTC));
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(archived));
-            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().build()))
+            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).build()))
                     .isInstanceOf(TaskArchivedException.class);
 
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task(TASK_ID, "TASK")));
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
-            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().build()))
+            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().expectedVersion(1L).build()))
                     .isInstanceOf(ProjectNotFoundException.class);
+        }
+
+        @Test
+        @DisplayName("rejects a missing or stale expected version")
+        void shouldRejectMissingOrStaleVersion() {
+            ProjectTask task = task(TASK_ID, "TASK");
+            when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
+
+            assertThatThrownBy(() -> service.update(TASK_ID, ProjectTaskUpdateRequestDto.builder().build()))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("expectedVersion");
+
+            assertThatThrownBy(() -> service.update(
+                    TASK_ID,
+                    ProjectTaskUpdateRequestDto.builder().expectedVersion(9L).build()
+            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
         }
     }
 
@@ -939,6 +963,18 @@ class ProjectTaskServiceImplTest {
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(archived));
             assertThatThrownBy(() -> service.changeParent(TASK_ID, parentRequest(null)))
                     .isInstanceOf(TaskArchivedException.class);
+        }
+
+        @Test
+        @DisplayName("fails when the expected version is stale")
+        void shouldFailWhenExpectedVersionIsStale() {
+            ProjectTask task = task(TASK_ID, "SUBTASK");
+            when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
+
+            assertThatThrownBy(() -> service.changeParent(
+                    TASK_ID,
+                    TaskParentUpdateRequestDto.builder().parentTaskId(null).expectedVersion(0L).build()
+            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
         }
     }
 

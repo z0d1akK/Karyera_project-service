@@ -25,4 +25,7 @@ public class ProjectAssignmentUpdateRequestDto {
 
     @Schema(description = "Allocation percent")
     private BigDecimal allocationPercent;
+
+    @Schema(description = "Expected assignment version for optimistic locking")
+    private Long expectedVersion;
 }

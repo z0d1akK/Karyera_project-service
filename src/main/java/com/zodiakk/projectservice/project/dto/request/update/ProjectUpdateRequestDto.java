@@ -42,4 +42,7 @@ public class ProjectUpdateRequestDto {
 
     @Schema(description = "Delivery manager id")
     private UUID deliveryManagerId;
+
+    @Schema(description = "Row version from the last GET")
+    private Long expectedVersion;
 }

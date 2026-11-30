@@ -18,6 +18,8 @@ public final class EventConstants {
 
     public static final String PROJECT_ASSIGNMENT_CREATED = "ProjectAssignmentCreated";
 
+    public static final String PROJECT_ASSIGNMENT_UPDATED = "ProjectAssignmentUpdated";
+
     public static final String PROJECT_ASSIGNMENT_ENDED = "ProjectAssignmentEnded";
 
     public static final String PROJECT_TASK_COMPLETED = "ProjectTaskCompleted";

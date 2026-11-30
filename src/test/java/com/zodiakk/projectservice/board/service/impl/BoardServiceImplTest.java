@@ -41,10 +41,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -664,6 +664,7 @@ class BoardServiceImplTest {
             List<BoardColumn> columns = new ArrayList<>(List.of(first, second));
             when(projectBoardRepository.findFirstByProjectIdOrderByCreatedAtAsc(PROJECT_ID))
                     .thenReturn(Optional.of(board("Main")));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project(1L)));
             when(boardColumnRepository.findAllByBoardIdOrderByPositionAsc(BOARD_ID)).thenAnswer(invocation ->
                     columns.stream().sorted(Comparator.comparing(BoardColumn::getPosition)).toList()
             );
@@ -680,6 +681,22 @@ class BoardServiceImplTest {
                     .containsExactly(OTHER_COLUMN_ID, COLUMN_ID);
             verify(boardColumnRepository, times(2)).saveAllAndFlush(any());
         }
+
+        @Test
+        @DisplayName("fails when the project version is stale")
+        void shouldFailWhenProjectVersionIsStale() {
+            when(projectBoardRepository.findFirstByProjectIdOrderByCreatedAtAsc(PROJECT_ID))
+                    .thenReturn(Optional.of(board("Main")));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project(1L)));
+
+            assertThatThrownBy(() -> service.reorderColumns(
+                    PROJECT_ID,
+                    BoardColumnOrderUpdateRequestDto.builder()
+                            .columnIds(List.of(COLUMN_ID))
+                            .expectedVersion(0L)
+                            .build()
+            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        }
     }
 
     private void stubBoard() {
@@ -695,6 +712,7 @@ class BoardServiceImplTest {
     private void stubReorderBoard(List<BoardColumn> columns) {
         when(projectBoardRepository.findFirstByProjectIdOrderByCreatedAtAsc(PROJECT_ID))
                 .thenReturn(Optional.of(board("Main")));
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project(1L)));
         when(boardColumnRepository.findAllByBoardIdOrderByPositionAsc(BOARD_ID)).thenReturn(columns);
     }
 
@@ -722,7 +740,7 @@ class BoardServiceImplTest {
     }
 
     private BoardColumnOrderUpdateRequestDto order(List<UUID> columnIds) {
-        return BoardColumnOrderUpdateRequestDto.builder().columnIds(columnIds).build();
+        return BoardColumnOrderUpdateRequestDto.builder().columnIds(columnIds).expectedVersion(1L).build();
     }
 
     private BoardColumnCreateRequestDto columnRequest(Integer position, boolean initial) {
@@ -741,6 +759,15 @@ class BoardServiceImplTest {
 
     private ProjectBoard board(String name) {
         return ProjectBoard.builder().id(BOARD_ID).projectId(PROJECT_ID).name(name).build();
+    }
+
+    private Project project(long version) {
+        return Project.builder()
+                .id(PROJECT_ID)
+                .code("P")
+                .name("P")
+                .version(version)
+                .build();
     }
 
     private BoardColumn column(UUID id, String code, int position, boolean initial, boolean terminal) {

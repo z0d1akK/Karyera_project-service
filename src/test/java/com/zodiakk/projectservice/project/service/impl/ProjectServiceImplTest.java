@@ -530,7 +530,7 @@ class ProjectServiceImplTest {
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .name("Apollo 2")
                     .description("Updated")
-                    .build();
+                    .expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -550,7 +550,7 @@ class ProjectServiceImplTest {
         @DisplayName("checks uniqueness when the code changes")
         void shouldReplaceCodeWhenItChanges() {
             Project project = project(ProjectStatus.PLANNED);
-            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("PRJ-2").build();
+            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("PRJ-2").expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -568,7 +568,7 @@ class ProjectServiceImplTest {
         @DisplayName("skips the uniqueness check when the code matches ignoring case")
         void shouldIgnoreCodeThatMatchesIgnoringCase() {
             Project project = project(ProjectStatus.PLANNED);
-            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("prj-1").build();
+            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("prj-1").expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -584,7 +584,7 @@ class ProjectServiceImplTest {
         @DisplayName("skips the uniqueness check when the code is blank")
         void shouldIgnoreBlankCode() {
             Project project = project(ProjectStatus.PLANNED);
-            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("   ").build();
+            ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder().code("   ").expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -603,7 +603,7 @@ class ProjectServiceImplTest {
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .code("PRJ-2")
                     .endDate(START.minusDays(1))
-                    .build();
+                    .expectedVersion(1L).build();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
             when(projectRepository.existsByCodeIgnoreCase("PRJ-2")).thenReturn(true);
@@ -622,7 +622,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.PLANNED);
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .endDate(START.minusDays(1))
-                    .build();
+                    .expectedVersion(1L).build();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
@@ -639,7 +639,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.PLANNED);
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .startDate(END.plusDays(1))
-                    .build();
+                    .expectedVersion(1L).build();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
@@ -659,7 +659,7 @@ class ProjectServiceImplTest {
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .startDate(START)
                     .endDate(END)
-                    .build();
+                    .expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -677,7 +677,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.PLANNED);
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .status(ProjectStatus.ACTIVE)
-                    .build();
+                    .expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -704,7 +704,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.ACTIVE);
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .status(ProjectStatus.PLANNED)
-                    .build();
+                    .expectedVersion(1L).build();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
             when(projectRepository.save(project)).thenReturn(project);
@@ -726,7 +726,7 @@ class ProjectServiceImplTest {
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .status(ProjectStatus.COMPLETED)
                     .name("Done")
-                    .build();
+                    .expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -743,7 +743,7 @@ class ProjectServiceImplTest {
         void shouldThrowWhenProjectIsMissing() {
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> projectService.update(PROJECT_ID, ProjectUpdateRequestDto.builder().build()))
+            assertThatThrownBy(() -> projectService.update(PROJECT_ID, ProjectUpdateRequestDto.builder().expectedVersion(1L).build()))
                     .isInstanceOf(ProjectNotFoundException.class)
                     .hasMessageContaining(PROJECT_ID.toString());
 
@@ -757,7 +757,7 @@ class ProjectServiceImplTest {
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .projectManagerId(PM_ID)
                     .deliveryManagerId(DM_ID)
-                    .build();
+                    .expectedVersion(1L).build();
             ProjectResponseDto response = response();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
@@ -775,7 +775,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.ACTIVE);
             ProjectUpdateRequestDto request = ProjectUpdateRequestDto.builder()
                     .deliveryManagerId(DM_ID)
-                    .build();
+                    .expectedVersion(1L).build();
 
             when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
             when(employeeDirectoryService.requireAll(any()))
@@ -797,7 +797,7 @@ class ProjectServiceImplTest {
         @Test
         @DisplayName("throws when the project does not exist")
         void shouldThrowWhenProjectIsMissing() {
-            when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> projectService.changeStatus(PROJECT_ID, statusRequest(ProjectStatus.ACTIVE, 1L)))
                     .isInstanceOf(ProjectNotFoundException.class)
@@ -811,7 +811,7 @@ class ProjectServiceImplTest {
         void shouldRejectStaleVersion() {
             Project project = project(ProjectStatus.PLANNED);
             project.setVersion(1L);
-            when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
             assertThatThrownBy(() -> projectService.changeStatus(PROJECT_ID, statusRequest(ProjectStatus.ACTIVE, 2L)))
                     .isInstanceOf(ObjectOptimisticLockingFailureException.class);
@@ -826,7 +826,7 @@ class ProjectServiceImplTest {
         void shouldRejectStaleVersionWhenStatusIsUnchanged() {
             Project project = project(ProjectStatus.ACTIVE);
             project.setVersion(1L);
-            when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
             assertThatThrownBy(() -> projectService.changeStatus(PROJECT_ID, statusRequest(ProjectStatus.ACTIVE, 9L)))
                     .isInstanceOf(ObjectOptimisticLockingFailureException.class);
@@ -840,12 +840,13 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.PLANNED);
             project.setVersion(5L);
 
-            when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
             assertThatThrownBy(() -> projectService.changeStatus(
                     PROJECT_ID,
                     statusRequest(ProjectStatus.CANCELLED, null)
-            )).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("expectedVersion");
 
             assertThat(project.getStatus()).isEqualTo(ProjectStatus.PLANNED);
             verify(projectRepository, never()).save(any());
@@ -857,6 +858,7 @@ class ProjectServiceImplTest {
             Project project = project(ProjectStatus.COMPLETED);
             ProjectResponseDto response = response();
 
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
             when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
             stubResponse(project, response);
 
@@ -888,6 +890,7 @@ class ProjectServiceImplTest {
             Project project = project(current);
             ProjectResponseDto response = response();
 
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
             when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
             when(projectRepository.save(project)).thenReturn(project);
             stubResponse(project, response);
@@ -920,7 +923,7 @@ class ProjectServiceImplTest {
         @DisplayName("rejects every forbidden status transition")
         void shouldRejectForbiddenTransition(ProjectStatus current, ProjectStatus target) {
             Project project = project(current);
-            when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+            when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
             assertThatThrownBy(() -> projectService.changeStatus(PROJECT_ID, statusRequest(target, 1L)))
                     .isInstanceOf(InvalidProjectStatusTransitionException.class)

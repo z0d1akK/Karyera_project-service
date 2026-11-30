@@ -199,7 +199,7 @@ class TaskAssigneeServiceImplTest {
             persisted.add(assignee(KEPT_ASSIGNMENT_ID, OffsetDateTime.parse("2024-01-01T00:00:00Z")));
             when(projectTaskRepository.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task(null, 1L)));
 
-            assertThat(service.replace(TASK_ID, request(List.of(), null))).isEmpty();
+            assertThat(service.replace(TASK_ID, request(List.of(), 1L))).isEmpty();
 
             assertThat(persisted).allSatisfy(assignee -> assertThat(assignee.getUnassignedAt()).isNotNull());
             verify(projectAssignmentRepository, never()).findAllById(any());
@@ -269,7 +269,7 @@ class TaskAssigneeServiceImplTest {
                     assignment(KEPT_ASSIGNMENT_ID, OTHER_PROJECT_ID, null)
             ));
 
-            assertThatThrownBy(() -> service.replace(TASK_ID, request(List.of(KEPT_ASSIGNMENT_ID), null)))
+            assertThatThrownBy(() -> service.replace(TASK_ID, request(List.of(KEPT_ASSIGNMENT_ID), 1L)))
                     .isInstanceOf(InvalidTaskAssigneeException.class);
         }
 
@@ -281,7 +281,7 @@ class TaskAssigneeServiceImplTest {
                     assignment(KEPT_ASSIGNMENT_ID, PROJECT_ID, LocalDate.now().minusDays(1))
             ));
 
-            assertThatThrownBy(() -> service.replace(TASK_ID, request(List.of(KEPT_ASSIGNMENT_ID), null)))
+            assertThatThrownBy(() -> service.replace(TASK_ID, request(List.of(KEPT_ASSIGNMENT_ID), 1L)))
                     .isInstanceOf(InvalidTaskAssigneeException.class);
 
             verify(outboxEventService, never()).saveEvent(any(), any(), any(), anyInt(), any());
